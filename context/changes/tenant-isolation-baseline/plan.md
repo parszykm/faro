@@ -519,5 +519,5 @@ Wrap the boundary in a runnable binary (`serve` + `migrate`), enforce the suite 
 
 #### Manual
 
-- [ ] 4.7 CI workflow runs green on GitHub
-- [ ] 4.8 CLAUDE.md commands work from a fresh clone
+- [x] 4.7 CI workflow runs green on GitHub — 192440e
+- [x] 4.8 CLAUDE.md commands work from a fresh clone — 192440e
