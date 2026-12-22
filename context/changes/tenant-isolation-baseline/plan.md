@@ -445,7 +445,7 @@ Wrap the boundary in a runnable binary (`serve` + `migrate`), enforce the suite 
 
 - Greenfield: no existing data.
 - Roles are cluster-level and live outside goose (`migrations/bootstrap/roles.sql`); F-02 runs an equivalent bootstrap on the managed production database before the first `bin/faro migrate`.
-- **Managed PostgreSQL risk (F-02 handoff)**: `roles.sql` targets self-managed/superuser Postgres (local Docker and CI). Managed EU Postgres providers (e.g. Neon, Supabase) restrict `SUPERUSER` and may require provider-specific role grants (e.g. granting the admin role membership in `app_migrator` before `CREATE DATABASE ... OWNER app_migrator`, or verifying `app_migrator` can run `CREATE SCHEMA app_sys AUTHORIZATION app_definer` and `ALTER FUNCTION ... OWNER TO app_definer`). F-02 must verify and adapt the production bootstrap script against the chosen provider.
+- **Managed PostgreSQL risk (F-02 handoff)**: `roles.sql` targets self-managed/superuser Postgres (local Docker and CI). Managed EU Postgres providers (e.g. Neon, Supabase) restrict `SUPERUSER` and may require provider-specific role grants (e.g. granting the admin role membership in `app_migrator` before `CREATE DATABASE ... OWNER app_migrator`, or verifying `app_migrator` can run `CREATE SCHEMA app_sys AUTHORIZATION app_definer` and `ALTER FUNCTION ... OWNER TO app_definer`). F-02 must verify and adapt the production bootstrap script against the chosen provider. Confirmed locally on Postgres 17 (2026-12-22): a non-superuser `CREATEROLE` role cannot run `ALTER ROLE ... NOSUPERUSER`, so `roles.sql` fails there as written. F-02 needs a provider variant and must verify it before other work.
 - All migrations carry goose `Down` sections; the round-trip test keeps them working. Production rollback still follows the infra doc's expand/contract rule.
 
 ## References
@@ -480,31 +480,31 @@ Wrap the boundary in a runnable binary (`serve` + `migrate`), enforce the suite 
 
 #### Automated
 
-- [x] 2.1 Build and lint pass
-- [x] 2.2 Unit tests pass without a database
-- [x] 2.3 Migrations apply cleanly to the dev database
-- [x] 2.4 Re-running migrations is a no-op
-- [x] 2.5 `venues` has forced RLS
+- [x] 2.1 Build and lint pass — 3595418
+- [x] 2.2 Unit tests pass without a database — 3595418
+- [x] 2.3 Migrations apply cleanly to the dev database — 3595418
+- [x] 2.4 Re-running migrations is a no-op — 3595418
+- [x] 2.5 `venues` has forced RLS — 3595418
 
 #### Manual
 
-- [x] 2.6 Migration SQL reviewed for role-scoped policies and no venue DELETE grant
+- [x] 2.6 Migration SQL reviewed for role-scoped policies and no venue DELETE grant — 3595418
 
 ### Phase 3: Isolation Harness & Catalog Drift Guard
 
 #### Automated
 
-- [ ] 3.1 Full suite passes against local Postgres (`make test`)
-- [ ] 3.2 Suite is stable under parallel packages and repetition
-- [ ] 3.3 Missing DB fails loudly, not silently
-- [ ] 3.4 Short mode needs no DB
-- [ ] 3.5 Lint passes
+- [x] 3.1 Full suite passes against local Postgres (`make test`)
+- [x] 3.2 Suite is stable under parallel packages and repetition
+- [x] 3.3 Missing DB fails loudly, not silently
+- [x] 3.4 Short mode needs no DB
+- [x] 3.5 Lint passes
 
 #### Manual
 
-- [ ] 3.6 Mutation check: removing FORCE on venues fails the catalog test
-- [ ] 3.7 Mutation check: permissive venues policy fails isolation subtests
-- [ ] 3.8 Test output names clearly identify the broken guarantee
+- [x] 3.6 Mutation check: removing FORCE on venues fails the catalog test
+- [x] 3.7 Mutation check: permissive venues policy fails isolation subtests
+- [x] 3.8 Test output names clearly identify the broken guarantee
 
 ### Phase 4: Runtime Skeleton, CI & Docs
 
