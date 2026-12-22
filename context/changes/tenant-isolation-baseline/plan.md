@@ -465,30 +465,30 @@ Wrap the boundary in a runnable binary (`serve` + `migrate`), enforce the suite 
 
 #### Automated
 
-- [x] 1.1 Git repository initialised and `.env` is ignored
-- [x] 1.2 Module toolchain is current (`go1.27.5`)
-- [x] 1.3 Local database starts healthy (`make db-up`)
-- [x] 1.4 Three roles exist with safe attributes
-- [x] 1.5 Bootstrap is idempotent
-- [x] 1.6 Runtime role can connect to the dev database
+- [x] 1.1 Git repository initialised and `.env` is ignored — eb403e7
+- [x] 1.2 Module toolchain is current (`go1.27.5`) — eb403e7
+- [x] 1.3 Local database starts healthy (`make db-up`) — eb403e7
+- [x] 1.4 Three roles exist with safe attributes — eb403e7
+- [x] 1.5 Bootstrap is idempotent — eb403e7
+- [x] 1.6 Runtime role can connect to the dev database — eb403e7
 
 #### Manual
 
-- [x] 1.7 Existing Supabase container on 54322 is unaffected
+- [x] 1.7 Existing Supabase container on 54322 is unaffected — eb403e7
 
 ### Phase 2: Tenant Boundary — Schema & `internal/db`
 
 #### Automated
 
-- [ ] 2.1 Build and lint pass
-- [ ] 2.2 Unit tests pass without a database
-- [ ] 2.3 Migrations apply cleanly to the dev database
-- [ ] 2.4 Re-running migrations is a no-op
-- [ ] 2.5 `venues` has forced RLS
+- [x] 2.1 Build and lint pass
+- [x] 2.2 Unit tests pass without a database
+- [x] 2.3 Migrations apply cleanly to the dev database
+- [x] 2.4 Re-running migrations is a no-op
+- [x] 2.5 `venues` has forced RLS
 
 #### Manual
 
-- [ ] 2.6 Migration SQL reviewed for role-scoped policies and no venue DELETE grant
+- [x] 2.6 Migration SQL reviewed for role-scoped policies and no venue DELETE grant
 
 ### Phase 3: Isolation Harness & Catalog Drift Guard
 
