@@ -494,28 +494,28 @@ Wrap the boundary in a runnable binary (`serve` + `migrate`), enforce the suite 
 
 #### Automated
 
-- [x] 3.1 Full suite passes against local Postgres (`make test`)
-- [x] 3.2 Suite is stable under parallel packages and repetition
-- [x] 3.3 Missing DB fails loudly, not silently
-- [x] 3.4 Short mode needs no DB
-- [x] 3.5 Lint passes
+- [x] 3.1 Full suite passes against local Postgres (`make test`) — 4dbbf90
+- [x] 3.2 Suite is stable under parallel packages and repetition — 4dbbf90
+- [x] 3.3 Missing DB fails loudly, not silently — 4dbbf90
+- [x] 3.4 Short mode needs no DB — 4dbbf90
+- [x] 3.5 Lint passes — 4dbbf90
 
 #### Manual
 
-- [x] 3.6 Mutation check: removing FORCE on venues fails the catalog test
-- [x] 3.7 Mutation check: permissive venues policy fails isolation subtests
-- [x] 3.8 Test output names clearly identify the broken guarantee
+- [x] 3.6 Mutation check: removing FORCE on venues fails the catalog test — 4dbbf90
+- [x] 3.7 Mutation check: permissive venues policy fails isolation subtests — 4dbbf90
+- [x] 3.8 Test output names clearly identify the broken guarantee — 4dbbf90
 
 ### Phase 4: Runtime Skeleton, CI & Docs
 
 #### Automated
 
-- [ ] 4.1 Binary builds (`make build`)
-- [ ] 4.2 Binary migrates the dev database
-- [ ] 4.3 Server starts and serves the empty mux (404)
-- [ ] 4.4 Graceful shutdown on SIGTERM
-- [ ] 4.5 Missing config fails fast
-- [ ] 4.6 Full suite and lint still pass
+- [x] 4.1 Binary builds (`make build`)
+- [x] 4.2 Binary migrates the dev database
+- [x] 4.3 Server starts and serves the empty mux (404)
+- [x] 4.4 Graceful shutdown on SIGTERM
+- [x] 4.5 Missing config fails fast
+- [x] 4.6 Full suite and lint still pass
 
 #### Manual
 

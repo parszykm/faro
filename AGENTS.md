@@ -1,0 +1,50 @@
+# Repository Guidelines
+
+Faro (`github.com/parszykm/faro`) is a multi-tenant table-call web app using a single-binary Go (`go 1.27.5`) backend, PostgreSQL 17 with fail-closed Row Level Security (RLS), and an embedded React + TypeScript frontend (`web/`, planned). `F-01` delivered the tenant-isolation boundary (`internal/db`, `migrations/`), the test harness (`internal/dbtest`), the `bin/faro` binary and CI.
+
+## Critical Rules
+
+- Communicate with the user in Polish; write all code, comments, commits, and docs under `context/` in English.
+- Never write to `context/archive/` (read-only). If a target path lands under `context/archive/`, stop and open a new change via `/10x-new`.
+- Edit `context/foundation/` docs in place; archive superseded versions to `context/foundation/archive/YYYY-MM-DD-<doc>.md` instead of creating dated copies.
+- Enforce fail-closed tenant isolation on every venue-scoped query: run it only through `(*db.DB).WithVenue(ctx, venueID, fn)` (transaction-local `set_config('app.current_venue_id', $1, true)`), never session-level `SET`, and never trust client-supplied `venue_id` (`@context/foundation/architecture.md`).
+- Keep the three-role model: `app_migrator` (migrations, owns objects), `app_user` (runtime), `app_definer` (NOLOGIN, owns schema `app_sys`); none is superuser/BYPASSRLS/CREATEROLE and `app_user` is never a member of the other two (`@migrations/bootstrap/roles.sql`).
+- Every new `public` table needs `ENABLE` + `FORCE ROW LEVEL SECURITY` with policies scoped to named roles (never `PUBLIC`), or a reviewed `dbtest.CatalogAllowlist` entry; follow `@migrations/00002_venues.sql`.
+- Cross-venue lookups go only through `SECURITY DEFINER` functions in `app_sys`, owned by `app_definer`, with pinned `search_path` and `EXECUTE` for `app_user` only (template: `@internal/dbtest/testdata/fixture.sql`).
+- Route simulated lamp clicks through the exact external `POST /api/v1/device/call` contract planned for `ESP32-C3-MINI-1` lamps; reject unpaired lamps before queue mutation (`@context/foundation/prd.md`).
+- Set `auto_stop_machines = "off"` on Fly.io and send SSE heartbeats every 15–20 s to prevent 60 s idle drops (`@context/foundation/infrastructure.md`).
+
+## Commands & Verification
+
+Local Postgres runs via `@docker-compose.yml` on `127.0.0.1:54329`; `@Makefile` defaults point at it (see `@.env.example`). No frontend manifest exists yet.
+
+- `make db-up` / `make db-down` — Start (wait until healthy) / stop local Postgres; roles bootstrap on first init.
+- `make migrate` — Apply embedded goose migrations to the dev database as `app_migrator`.
+- `make test` — Full suite with `-race` (unit + cross-venue isolation + catalog drift). Requires `TEST_DATABASE_URL` (superuser DSN; defaulted by `Makefile`); integration tests fail, never skip, without it. Extra flags via `TEST_FLAGS`.
+- `make test-short` — Unit tests only, no database.
+- `make lint` — `gofmt -l` must be empty, then `go vet ./...`.
+- `make build` — Build `bin/faro` (`serve` default, needs `DATABASE_URL`; `migrate` needs `MIGRATION_DATABASE_URL`).
+- `make vuln` — Scan reachable Go dependencies with govulncheck.
+- CI: `@.github/workflows/ci.yml` runs `make lint` + `make test` against a `postgres:17` service on pushes to `main` and pull requests.
+
+## Project Structure & Canonical Docs
+
+- `@go.mod` — Go module manifest (`github.com/parszykm/faro`, Go `1.27.5`; CI reads the version from here).
+- `cmd/server/` — `bin/faro` entrypoint (`serve`, `migrate`), env config, graceful shutdown.
+- `internal/db/` — `VenueID`, pool, `WithVenue`/`WithoutVenue`, `Migrate`; isolation, catalog and migration tests.
+- `internal/dbtest/` — Fresh migrated test database per test (`dbtest.New`), `CatalogViolations` drift guard, test-only fixture.
+- `migrations/` — Embedded goose SQL migrations plus `bootstrap/roles.sql` (cluster role bootstrap, outside goose).
+- `@context/foundation/prd.md` — Product scope, `US-01`, `FR-001`–`FR-011`, NFRs, and non-goals.
+- `@context/foundation/tech-stack.md` — Starter (`go`), host (`fly`), and CI (`github-actions`) decisions.
+- `@context/foundation/architecture.md` — Target layout (`cmd/server/`, `internal/`, `web/`, `migrations/`), RLS pattern, SSE, and `EventBroker`.
+- `@context/foundation/infrastructure.md` — Fly.io operations, rollback steps, and risk register.
+- `@context/foundation/design.md` — Warm Lighthouse tokens, FIFO bar layout, and dark/light theme defaults.
+- `@context/foundation/roadmap.md` — Active milestone `M-1` (`F-01`–`F-02`, `S-01`–`S-05`) and `/10x-plan` change IDs.
+- `context/changes/<change-id>/` — Per-change research, plans, and reviews created via `/10x-new`.
+
+## Testing & Repository Notes
+
+- Every venue-scoped endpoint or query requires a cross-tenant integration test (via `internal/dbtest`) verifying Venue A cannot read, dismiss, or trigger calls in Venue B, and unpaired lamps are rejected; see `@internal/db/isolation_test.go`.
+- Test FIFO ordering, repeated-click deduplication, and Undo timestamp restoration against PostgreSQL.
+- Every migration needs a working goose `Down` section (`TestMigrate_RoundTrip`).
+- Commits follow Conventional Commits: `<type>(<change-id>): <summary> (p<N>)` for plan phases.
