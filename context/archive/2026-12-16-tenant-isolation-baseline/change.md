@@ -1,10 +1,10 @@
 ---
 change_id: tenant-isolation-baseline
 title: Multi-tenant isolation boundary and cross-venue verification baseline
-status: impl_reviewed
+status: archived
 created: 2026-12-16
 updated: 2026-12-22
-archived_at: null
+archived_at: 2026-12-22T22:00:10Z
 ---
 
 ## Notes

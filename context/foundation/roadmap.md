@@ -41,7 +41,7 @@ Restaurant guests ready for service struggle to catch staff attention, while bar
 
 | ID | Change ID | Outcome (user can …) | Prerequisites | PRD refs | Status |
 |---|---|---|---|---|---|
-| F-01 | tenant-isolation-baseline | (foundation) Minimal runtime skeleton, tenant-scoped persistence boundary, and automated cross-tenant isolation test harness are in place | — | Access Control, NFR (venue isolation), Guardrail (isolation) | in-progress |
+| F-01 | tenant-isolation-baseline | (foundation) Minimal runtime skeleton, tenant-scoped persistence boundary, and automated cross-tenant isolation test harness are in place | — | Access Control, NFR (venue isolation), Guardrail (isolation) | done |
 | F-02 | deploy-health-baseline | (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host, with the three-role model verified on the managed database and a live connection verified on a real tablet | F-01 | NFR (zero per-client deployment, browser support) | proposed |
 | S-01 | owner-venue-onboarding | Restaurant owner can sign in and create their single isolated venue with verified zero visibility into other restaurants | F-01, F-02 | US-01, FR-001, FR-002, Access Control | proposed |
 | S-02 | lamp-pairing-setup | Restaurant owner can pair a lamp via an unguessable pairing link or code with table name and description, enforcing at most one venue per lamp | S-01 | US-01, FR-004, Guardrail (one lamp per venue) | proposed |
@@ -84,7 +84,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:** —
 - **Risk:** Sequenced first because quality is the primary goal and tenant isolation is a binding guardrail; retrofitting fail-closed tenant boundaries after user features land risks silent cross-venue leaks.
-- **Status:** in-progress
+- **Status:** done
 
 ### F-02: Deployment and runtime health baseline
 
@@ -205,3 +205,5 @@ Foundations below assume these are present and do NOT re-scaffold them.
 ## Milestone History
 
 ## Done
+
+- **F-01: (foundation) Minimal runtime skeleton, tenant-scoped persistence boundary, and automated cross-tenant isolation test harness are in place so every downstream vertical slice can enforce and prove zero cross-venue exposure from the start.** — Archived 2026-12-22 → `context/archive/2026-12-16-tenant-isolation-baseline/`. Lesson: —.
