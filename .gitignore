@@ -12,3 +12,11 @@ coverage.*
 
 # OS / editor noise
 .DS_Store
+
+# Local AI tooling: 10x skills are installed globally, never committed
+/.claude/skills
+/.claude/prompts
+/.claude/.10x-cli-manifest.json
+/.gemini
+/.agents
+/.10x-cli.json
