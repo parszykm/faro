@@ -510,12 +510,12 @@ Wrap the boundary in a runnable binary (`serve` + `migrate`), enforce the suite 
 
 #### Automated
 
-- [x] 4.1 Binary builds (`make build`)
-- [x] 4.2 Binary migrates the dev database
-- [x] 4.3 Server starts and serves the empty mux (404)
-- [x] 4.4 Graceful shutdown on SIGTERM
-- [x] 4.5 Missing config fails fast
-- [x] 4.6 Full suite and lint still pass
+- [x] 4.1 Binary builds (`make build`) — 192440e
+- [x] 4.2 Binary migrates the dev database — 192440e
+- [x] 4.3 Server starts and serves the empty mux (404) — 192440e
+- [x] 4.4 Graceful shutdown on SIGTERM — 192440e
+- [x] 4.5 Missing config fails fast — 192440e
+- [x] 4.6 Full suite and lint still pass — 192440e
 
 #### Manual
 
