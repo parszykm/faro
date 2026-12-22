@@ -1,0 +1,14 @@
+# Build output
+bin/
+*.test
+
+# Coverage
+coverage.*
+*.coverprofile
+
+# Local environment (keep .env.example tracked)
+.env
+.env.local
+
+# OS / editor noise
+.DS_Store

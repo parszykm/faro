@@ -1,0 +1,25 @@
+name: faro
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      # Local development only: trust auth, bound to loopback below.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      # 54322 is taken by an unrelated Supabase container on this machine.
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - faro-pgdata:/var/lib/postgresql/data
+      - ./migrations/bootstrap/roles.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+      - ./scripts/db/init/02-dev-database.sql:/docker-entrypoint-initdb.d/02-dev-database.sql:ro
+    healthcheck:
+      # TCP check: the temporary initdb server listens on the socket only, so
+      # this stays unhealthy until init scripts finish and the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d faro"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  faro-pgdata:
