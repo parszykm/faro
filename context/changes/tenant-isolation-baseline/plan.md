@@ -457,6 +457,30 @@ Wrap the boundary in a runnable binary (`serve` + `migrate`), enforce the suite 
 - PostgreSQL docs: Row Security Policies (`FORCE`, role-scoped policies), `ALTER TABLE ... FORCE ROW LEVEL SECURITY`
 - goose `NewProvider` + `embed.FS`: `github.com/pressly/goose/v3`
 
+## Implementation Notes
+
+Addendum recorded after implementation (2026-12-22). Where it conflicts with the phase text above, the code and this section win.
+
+### Approved deviations
+
+1. **Phase 2 — `migrate` subcommand pulled forward.** `make migrate` (Phase 2 success criteria) runs `go run ./cmd/server migrate`, but `cmd/server` was planned for Phase 4. A minimal `migrate`-only `cmd/server` landed in Phase 2; Phase 4 added `serve`.
+2. **Phase 3 — `-short` always skips integration tests.** `dbtest.New` skips under `testing.Short()` even when `TEST_DATABASE_URL` is set (plan: skip only when unset), because the `Makefile` exports a default `TEST_DATABASE_URL` and `make test-short` is documented as unit-only. Without `-short` and without the variable, tests still fail loudly.
+3. **Phase 1 — `roles.sql` corrects membership drift.** Besides re-asserting attributes it revokes any `app_user` membership in `app_definer`/`app_migrator`.
+4. **Phase 1 — TCP healthcheck.** `pg_isready -h 127.0.0.1` so `docker compose up --wait` does not report healthy while initdb's socket-only server runs.
+5. **Phase 4 — bind before logging.** `serve` binds with `net.Listen` before logging, so a busy port fails start-up immediately with a clear error.
+6. **Phase 3 — one single-connection pool for all isolation subtests.** `TestIsolation` uses one `dbtest.WithMaxConns(1)` env, so every subtest (not only the leak tests) runs on the same reused physical connection.
+
+### Implementation-review fixes
+
+From `reviews/impl-review.md` (all ten findings fixed):
+
+- Catalog drift guard extended: all non-system schemas (foreign tables rejected), `app_user` policies must reference `app_current_venue_id()` in `USING`/`WITH CHECK` (`dbtest.PolicyAllowlist`), views must be `security_invoker`, materialized views not readable by `app_user`, `app_user` holds no role memberships, definer `search_path` must end with `pg_temp`. `CatalogAllowlist` entries are now schema-qualified.
+- Definer template uses `SET search_path = pg_catalog, pg_temp` (supersedes `pg_catalog, public` in Critical Implementation Details).
+- `(*db.DB).VerifyRuntimeRole` added; `serve` refuses to start as a superuser, a `BYPASSRLS` role, or a member of `app_definer`/`app_migrator`.
+- `WithoutVenue` clears `app.current_venue_id` transaction-locally before `fn`.
+- `migrations/00003_inline_current_venue_id.sql` replaces `app_current_venue_id()` with an inlinable SQL-standard body (no `SET` clause).
+- Documentation: backfill pattern under FORCE RLS and view/UNIQUE conventions (00002 header), fixture UNIQUE rationale, S-02 must grant `EXECUTE` on `app_current_venue_id()` to `app_definer` (architecture.md §3).
+
 ## Progress
 
 > Convention: `- [ ]` pending, `- [x]` done. Append ` — <commit sha>` when a step lands. Do not rename step titles. See `references/progress-format.md`.

@@ -9,6 +9,15 @@
 --   * policies and grants for app_definer only when an approved app_sys
 --     SECURITY DEFINER function needs them, least privilege per operation
 --   * never a policy for PUBLIC; never a grant to PUBLIC
+--   * views WITH (security_invoker = true); no materialized views for app_user
+--   * UNIQUE constraints on user-chosen values lead with venue_id
+--
+-- Data migrations (backfills) on tenant tables: FORCE RLS also applies to
+-- the owner app_migrator, which has no write policy, so a plain UPDATE in a
+-- goose migration silently affects 0 rows. In the same migration run
+--   ALTER TABLE t NO FORCE ROW LEVEL SECURITY; <backfill>;
+--   ALTER TABLE t FORCE ROW LEVEL SECURITY;
+-- (the catalog drift test fails the build if FORCE is not restored).
 --
 -- No DELETE on venues for anyone: venue deletion is out of MVP scope.
 

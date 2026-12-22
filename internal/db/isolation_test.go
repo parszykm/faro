@@ -163,6 +163,27 @@ func TestIsolation(t *testing.T) {
 		requireNoVenueContext(ctx, t, env.App, pid)
 	})
 
+	t.Run("without_venue_ignores_session_level_context", func(t *testing.T) {
+		// Simulate a forbidden session-level setting left on the (single)
+		// pooled connection, then make sure WithoutVenue does not see it.
+		withoutVenue(ctx, t, env.App, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "SELECT set_config('app.current_venue_id', $1, false)", a.String())
+			return err
+		})
+		t.Cleanup(func() {
+			withoutVenue(ctx, t, env.App, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, "SELECT set_config('app.current_venue_id', '', false)")
+				return err
+			})
+		})
+		withoutVenue(ctx, t, env.App, func(tx pgx.Tx) error {
+			if n := count(ctx, t, tx, "venues"); n != 0 {
+				t.Errorf("WithoutVenue saw %d venue(s) through a session-level setting, want 0", n)
+			}
+			return nil
+		})
+	})
+
 	t.Run("zero_venue_id_rejected_before_sql", func(t *testing.T) {
 		called := false
 		err := env.App.WithVenue(ctx, db.VenueID{}, func(pgx.Tx) error {

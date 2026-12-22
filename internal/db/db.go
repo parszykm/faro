@@ -11,7 +11,9 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -106,6 +108,56 @@ func (d *DB) WithVenue(ctx context.Context, venue VenueID, fn func(pgx.Tx) error
 // to call approved SECURITY DEFINER functions in schema app_sys (for example,
 // resolving a venue from a device secret before the venue is known). Direct
 // reads of tenant tables here return no rows and writes are rejected.
+//
+// The venue setting is cleared transaction-locally first, so even a stray
+// session-level value on the pooled connection cannot leak in.
 func (d *DB) WithoutVenue(ctx context.Context, fn func(pgx.Tx) error) error {
-	return pgx.BeginFunc(ctx, d.pool, fn)
+	return pgx.BeginFunc(ctx, d.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.current_venue_id', '', true)"); err != nil {
+			return fmt.Errorf("db: clear venue context: %w", err)
+		}
+		return fn(tx)
+	})
+}
+
+// ErrUnsafeRole is returned by VerifyRuntimeRole when the pool's role could
+// bypass tenant isolation.
+var ErrUnsafeRole = errors.New("db: unsafe runtime database role")
+
+// VerifyRuntimeRole checks that the pool connects as a role subject to
+// forced RLS: not superuser, no BYPASSRLS, and not (even transitively) a
+// member of app_definer or app_migrator, whose policies read every venue.
+// Call it at start-up so a misconfigured DATABASE_URL fails fast instead of
+// silently disabling isolation.
+func (d *DB) VerifyRuntimeRole(ctx context.Context) error {
+	var (
+		role               string
+		super, bypass      bool
+		privilegedMemberOf []string
+	)
+	err := d.pool.QueryRow(ctx, `
+		SELECT r.rolname, r.rolsuper, r.rolbypassrls,
+		       ARRAY(SELECT p.rolname::text FROM pg_roles p
+		             WHERE p.rolname IN ('app_definer', 'app_migrator')
+		               AND pg_has_role(r.oid, p.oid, 'MEMBER')
+		             ORDER BY 1)
+		FROM pg_roles r
+		WHERE r.rolname = current_user`).Scan(&role, &super, &bypass, &privilegedMemberOf)
+	if err != nil {
+		return fmt.Errorf("db: verify runtime role: %w", err)
+	}
+	var reasons []string
+	if super {
+		reasons = append(reasons, "is SUPERUSER")
+	}
+	if bypass {
+		reasons = append(reasons, "has BYPASSRLS")
+	}
+	for _, p := range privilegedMemberOf {
+		reasons = append(reasons, "has the privileges of "+p)
+	}
+	if len(reasons) > 0 {
+		return fmt.Errorf("%w: %s %s (connect as app_user)", ErrUnsafeRole, role, strings.Join(reasons, ", "))
+	}
+	return nil
 }

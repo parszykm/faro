@@ -69,6 +69,9 @@ func runServe(ctx context.Context, stop context.CancelFunc) error {
 
 	pingCtx, cancel := context.WithTimeout(ctx, pingTimeout)
 	err = database.Ping(pingCtx)
+	if err == nil {
+		err = database.VerifyRuntimeRole(pingCtx)
+	}
 	cancel()
 	if err != nil {
 		return err

@@ -7,12 +7,18 @@
 -- app_sys.probe_venue_by_label the template for real system-path lookups
 --                              (device secret, pairing code): SECURITY
 --                              DEFINER in app_sys, owned by app_definer,
---                              pinned search_path, EXECUTE for app_user only,
---                              returns a minimal identifier
+--                              search_path = pg_catalog, pg_temp with every
+--                              object schema-qualified, EXECUTE for app_user
+--                              only, returns a minimal identifier
 
 CREATE TABLE public.isolation_probe (
     id       uuid PRIMARY KEY,
     venue_id uuid NOT NULL REFERENCES public.venues (id),
+    -- Globally unique on purpose: it models a server-generated, unguessable
+    -- lookup key (device secret hash, pairing code) that the system path
+    -- resolves before any venue is known. A global UNIQUE on a value users
+    -- choose would leak its existence across venues (23505); use
+    -- UNIQUE (venue_id, ...) for those.
     label    text NOT NULL UNIQUE
 );
 CREATE INDEX isolation_probe_venue_id_idx ON public.isolation_probe (venue_id, id);
@@ -40,7 +46,9 @@ CREATE FUNCTION app_sys.probe_venue_by_label(p_label text)
     LANGUAGE sql
     STABLE
     SECURITY DEFINER
-    SET search_path = pg_catalog, public
+    -- pg_temp last: otherwise it is searched first and app_user could
+    -- shadow an unqualified table with a temporary one.
+    SET search_path = pg_catalog, pg_temp
 AS $$
     SELECT venue_id FROM public.isolation_probe WHERE label = p_label
 $$;
