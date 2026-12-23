@@ -15,11 +15,16 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/parszykm/faro/internal/db"
+	"github.com/parszykm/faro/internal/httpapi"
 )
+
+// version is stamped at build time via -ldflags "-X main.version=<sha>".
+var version = "dev"
 
 const (
 	pingTimeout       = 10 * time.Second
@@ -29,33 +34,36 @@ const (
 )
 
 func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("version", version)
+	slog.SetDefault(logger)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	err := run(ctx, stop, os.Args[1:])
+	err := run(ctx, stop, os.Args[1:], logger)
 	stop()
 	if err != nil {
-		slog.Error("faro failed", "err", err)
+		logger.Error("faro failed", "err", err)
 		os.Exit(1)
 	}
 }
 
 // run dispatches the subcommand. stop restores default signal handling once
 // shutdown has begun, so a second signal terminates immediately.
-func run(ctx context.Context, stop context.CancelFunc, args []string) error {
+func run(ctx context.Context, stop context.CancelFunc, args []string, logger *slog.Logger) error {
 	cmd := "serve"
 	if len(args) > 0 {
 		cmd = args[0]
 	}
 	switch cmd {
 	case "serve":
-		return runServe(ctx, stop)
+		return runServe(ctx, stop, logger)
 	case "migrate":
-		return runMigrate(ctx)
+		return runMigrate(ctx, logger)
 	default:
 		return fmt.Errorf("unknown command %q (usage: faro [serve|migrate])", cmd)
 	}
 }
 
-func runServe(ctx context.Context, stop context.CancelFunc) error {
+func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger) error {
 	cfg, err := loadServeConfig()
 	if err != nil {
 		return err
@@ -77,22 +85,49 @@ func runServe(ctx context.Context, stop context.CancelFunc) error {
 		return err
 	}
 
-	srv := &http.Server{
-		Addr:              cfg.httpAddr,
-		Handler:           http.NewServeMux(),
-		ReadHeaderTimeout: readHeaderTimeout,
-		IdleTimeout:       idleTimeout,
-		// No WriteTimeout: the bar SSE stream (S-03) is long-lived and
-		// would be cut by a global write deadline. Handlers set per-write
-		// deadlines instead.
+	stopping := make(chan struct{})
+	var stopOnce sync.Once
+	signalStopping := func() {
+		stopOnce.Do(func() { close(stopping) })
 	}
+
+	handler := httpapi.NewRouter(httpapi.Config{
+		Pinger:   database,
+		Version:  version,
+		Logger:   logger,
+		Stopping: stopping,
+	})
 
 	// Bind before logging, so a busy port fails start-up with a clear error.
 	ln, err := net.Listen("tcp", cfg.httpAddr)
 	if err != nil {
 		return fmt.Errorf("http server: %w", err)
 	}
-	slog.Info("http server listening", "addr", ln.Addr().String())
+
+	return serveHTTP(ctx, stop, ln, handler, logger, signalStopping)
+}
+
+func serveHTTP(
+	ctx context.Context,
+	stop context.CancelFunc,
+	ln net.Listener,
+	handler http.Handler,
+	logger *slog.Logger,
+	onShutdown func(),
+) error {
+	srv := &http.Server{
+		Handler:           handler,
+		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		ReadHeaderTimeout: readHeaderTimeout,
+		IdleTimeout:       idleTimeout,
+		// No WriteTimeout: long-lived SSE streams would be cut by a global
+		// write deadline. Handlers set per-write deadlines instead.
+	}
+	if onShutdown != nil {
+		srv.RegisterOnShutdown(onShutdown)
+	}
+
+	logger.Info("http server listening", "addr", ln.Addr().String())
 
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve(ln) }()
@@ -104,27 +139,29 @@ func runServe(ctx context.Context, stop context.CancelFunc) error {
 		}
 		return fmt.Errorf("http server: %w", err)
 	case <-ctx.Done():
-		stop()
+		if stop != nil {
+			stop()
+		}
 	}
 
-	slog.Info("shutting down", "timeout", shutdownTimeout)
+	logger.Info("shutting down", "timeout", shutdownTimeout)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		return fmt.Errorf("http server shutdown: %w", err)
 	}
-	slog.Info("shutdown complete")
+	logger.Info("shutdown complete")
 	return nil
 }
 
-func runMigrate(ctx context.Context) error {
-	dsn, err := requireEnv("MIGRATION_DATABASE_URL")
+func runMigrate(ctx context.Context, logger *slog.Logger) error {
+	dsn, err := loadMigrateConfig()
 	if err != nil {
 		return err
 	}
 	if err := db.Migrate(ctx, dsn); err != nil {
 		return err
 	}
-	slog.Info("migrations applied")
+	logger.Info("migrations applied")
 	return nil
 }

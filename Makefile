@@ -6,6 +6,7 @@ MIGRATION_DATABASE_URL ?= postgres://app_migrator@127.0.0.1:54329/faro?sslmode=d
 TEST_DATABASE_URL      ?= postgres://postgres@127.0.0.1:54329/postgres?sslmode=disable
 HTTP_ADDR              ?= :8080
 TEST_FLAGS             ?=
+VERSION                ?= dev
 
 export DATABASE_URL MIGRATION_DATABASE_URL TEST_DATABASE_URL HTTP_ADDR
 
@@ -44,4 +45,4 @@ vuln: ## Scan reachable dependencies for known vulnerabilities
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 build: ## Build the server binary into bin/faro
-	go build -o bin/faro ./cmd/server
+	go build -ldflags "-X main.version=$(VERSION)" -o bin/faro ./cmd/server

@@ -438,32 +438,32 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 
 #### Automated
 
-- [x] 1.1 Existing suite passes with the adaptive bootstrap
-- [x] 1.2 Managed bootstrap passes with a non-superuser admin
-- [x] 1.3 Lint passes, including the `managed` tag
+- [x] 1.1 Existing suite passes with the adaptive bootstrap — 7697e81
+- [x] 1.2 Managed bootstrap passes with a non-superuser admin — 7697e81
+- [x] 1.3 Lint passes, including the `managed` tag — 7697e81
 - [ ] 1.4 CI is green on the pull request with the managed step included
 
 #### Manual
 
-- [x] 1.5 Neon project exists and `cmd/dbsetup` succeeds twice against it
-- [x] 1.6 `faro migrate` succeeds twice against Neon as `app_migrator`
-- [x] 1.7 `make verify-managed` passes against Neon and the go decision is recorded
+- [x] 1.5 Neon project exists and `cmd/dbsetup` succeeds twice against it — 7697e81
+- [x] 1.6 `faro migrate` succeeds twice against Neon as `app_migrator` — 7697e81
+- [x] 1.7 `make verify-managed` passes against Neon and the go decision is recorded — 7697e81
 
 ### Phase 2: Runtime Health, Logging and Shutdown
 
 #### Automated
 
-- [ ] 2.1 `/healthz` returns `200` and never calls the pinger
-- [ ] 2.2 `/readyz` returns `503` without error details on failure and shares one ping
-- [ ] 2.3 Log line contains no secrets from header, query string, or path
-- [ ] 2.4 Stream flushes through the middleware and shutdown finishes within 1 s
-- [ ] 2.5 Full suite and lint pass
-- [ ] 2.8 Malformed DSN errors never expose the password
+- [x] 2.1 `/healthz` returns `200` and never calls the pinger
+- [x] 2.2 `/readyz` returns `503` without error details on failure and shares one ping
+- [x] 2.3 Log line contains no secrets from header, query string, or path
+- [x] 2.4 Stream flushes through the middleware and shutdown finishes within 1 s
+- [x] 2.5 Full suite and lint pass
+- [x] 2.8 Malformed DSN errors never expose the password
 
 #### Manual
 
-- [ ] 2.6 Stopping and starting local Postgres changes only `/readyz`, without a restart
-- [ ] 2.7 Log output is readable JSON, one line per request
+- [x] 2.6 Stopping and starting local Postgres changes only `/readyz`, without a restart
+- [x] 2.7 Log output is readable JSON, one line per request
 
 ### Phase 3: Container, Fly.io and Auto-Deploy
 
