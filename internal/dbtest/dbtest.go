@@ -39,6 +39,13 @@ const setupTimeout = 60 * time.Second
 //go:embed testdata/fixture.sql
 var isolationFixtureSQL string
 
+// IsolationFixtureSQL returns the embedded test-only isolation fixture SQL
+// (testdata/fixture.sql) so managed verification tests can apply and roll it
+// back without duplicating the script.
+func IsolationFixtureSQL() string {
+	return isolationFixtureSQL
+}
+
 // Env is one throwaway test database.
 type Env struct {
 	// App is the runtime pool, connected as app_user (subject to forced RLS).

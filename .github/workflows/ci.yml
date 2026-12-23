@@ -43,3 +43,6 @@ jobs:
 
       - name: Test (unit + isolation integration, race detector)
         run: make test
+
+      - name: Test managed-Postgres path (non-superuser admin)
+        run: make test-managed
