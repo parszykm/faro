@@ -110,5 +110,14 @@ BEGIN
             EXECUTE format('REVOKE %I FROM app_user', privileged);
         END IF;
     END LOOP;
+
+    -- REVOKE only warns when another role made the grant, so verify.
+    FOREACH privileged IN ARRAY ARRAY['app_definer', 'app_migrator'] LOOP
+        IF pg_has_role('app_user', privileged, 'MEMBER') THEN
+            RAISE EXCEPTION 'cannot remove membership of app_user in % as %: revoke it as the role that granted it',
+                privileged, current_user
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+    END LOOP;
 END
 $$;

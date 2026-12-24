@@ -275,6 +275,50 @@ func TestManaged_RoleDrift(t *testing.T) {
 		}
 	})
 
+	t.Run("membership_granted_by_other_role_errors_for_admin", func(t *testing.T) {
+		if _, err := suConn.Exec(ctx, "GRANT app_definer TO app_user"); err != nil {
+			t.Fatalf("inject membership drift: %v", err)
+		}
+
+		// REVOKE of another role's grant only warns, so the script must notice
+		// that the membership survived.
+		_, err := adminConn.Exec(ctx, migrations.BootstrapRoles())
+		if err == nil {
+			t.Fatal("expected BootstrapRoles as managed admin to fail on superuser-granted membership, got nil")
+		}
+		if !strings.Contains(err.Error(), "app_user") || !strings.Contains(err.Error(), "app_definer") {
+			t.Fatalf("membership drift error = %q, want roles 'app_user' and 'app_definer'", err.Error())
+		}
+
+		if _, err := suConn.Exec(ctx, migrations.BootstrapRoles()); err != nil {
+			t.Fatalf("BootstrapRoles as superuser failed to fix membership drift: %v", err)
+		}
+	})
+
+	t.Run("leftover_admin_grant_revoked_on_rerun", func(t *testing.T) {
+		// Simulates a run interrupted between CREATE DATABASE and REVOKE.
+		if _, err := adminConn.Exec(ctx, "GRANT app_migrator TO CURRENT_USER"); err != nil {
+			t.Fatalf("inject leftover grant: %v", err)
+		}
+
+		pw := strings.Repeat("x", db.MinBootstrapPasswordLen)
+		if err := db.Bootstrap(ctx, db.BootstrapConfig{
+			AdminDSN:         adminURL,
+			MigratorPassword: pw,
+			AppUserPassword:  pw,
+		}); err != nil {
+			t.Fatalf("Bootstrap rerun: %v", err)
+		}
+
+		var canSet bool
+		if err := adminConn.QueryRow(ctx, "SELECT pg_has_role(current_user, 'app_migrator', 'SET')").Scan(&canSet); err != nil {
+			t.Fatalf("query admin membership: %v", err)
+		}
+		if canSet {
+			t.Fatal("admin can still SET ROLE app_migrator after Bootstrap rerun")
+		}
+	})
+
 	t.Run("database_owner_mismatch_rejected", func(t *testing.T) {
 		const wrongDB = "faro_wrong_owner"
 		if _, err := suConn.Exec(ctx, "DROP DATABASE IF EXISTS "+wrongDB+" WITH (FORCE)"); err != nil {

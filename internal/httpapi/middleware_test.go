@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -213,10 +214,17 @@ func TestMiddleware_PanicRecovery(t *testing.T) {
 		}
 	})
 
-	t.Run("after_write_preserves_status_and_logs_stack", func(t *testing.T) {
+	t.Run("after_write_preserves_status_logs_stack_and_aborts", func(t *testing.T) {
 		logBuf.Reset()
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panic-after", nil))
+		func() {
+			defer func() {
+				if got := recover(); got != http.ErrAbortHandler {
+					t.Errorf("recovered = %v, want http.ErrAbortHandler", got)
+				}
+			}()
+			h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/panic-after", nil))
+		}()
 		if rec.Code != http.StatusAccepted {
 			t.Fatalf("status = %d, want 202", rec.Code)
 		}
@@ -226,6 +234,9 @@ func TestMiddleware_PanicRecovery(t *testing.T) {
 		lines := parseLogLines(t, &logBuf)
 		if len(lines) != 2 || lines[0]["msg"] != "http handler panic" || lines[0]["stack"] == "" {
 			t.Fatalf("unexpected logs for panic after write:\n%s", logBuf.String())
+		}
+		if lines[1]["status"] != float64(http.StatusAccepted) || lines[1]["level"] != "ERROR" {
+			t.Errorf("access log after aborted response = %v, want status 202 at ERROR", lines[1])
 		}
 	})
 
@@ -239,6 +250,79 @@ func TestMiddleware_PanicRecovery(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/abort", nil))
 	})
+}
+
+func TestMiddleware_PanicAfterFlushCutsConnection(t *testing.T) {
+	var logBuf bytes.Buffer
+	h := httpapi.NewRouter(httpapi.Config{
+		Pinger: stubPinger{},
+		Logger: slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		ExtraRoutes: func(mux *http.ServeMux) {
+			mux.HandleFunc("GET /flush-panic", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if err := http.NewResponseController(w).Flush(); err != nil {
+					t.Errorf("Flush: %v", err)
+				}
+				panic("boom after flush")
+			})
+		},
+	})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/flush-panic")
+	if err != nil {
+		t.Fatalf("GET /flush-panic: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, readErr := io.ReadAll(resp.Body)
+	if readErr == nil {
+		t.Error("body ended cleanly, want a cut connection")
+	}
+	if len(body) != 0 {
+		t.Errorf("body = %q, want nothing written into the started stream", body)
+	}
+
+	srv.Close() // wait for the handler, so logBuf is safe to read
+	lines := parseLogLines(t, &logBuf)
+	if len(lines) != 2 {
+		t.Fatalf("got %d log lines, want 2 (panic + access):\n%s", len(lines), logBuf.String())
+	}
+	if lines[1]["status"] != float64(http.StatusOK) || lines[1]["level"] != "ERROR" {
+		t.Errorf("access log = %v, want the sent status 200 at ERROR", lines[1])
+	}
+}
+
+func TestMiddleware_InformationalStatusKeepsFinalStatus(t *testing.T) {
+	var logBuf bytes.Buffer
+	h := httpapi.NewRouter(httpapi.Config{
+		Pinger: stubPinger{},
+		Logger: slog.New(slog.NewJSONHandler(&logBuf, nil)),
+		ExtraRoutes: func(mux *http.ServeMux) {
+			mux.HandleFunc("GET /early-hints", func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusEarlyHints)
+				w.WriteHeader(http.StatusNotFound)
+			})
+		},
+	})
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/early-hints")
+	if err != nil {
+		t.Fatalf("GET /early-hints: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
+	}
+
+	srv.Close() // wait for the handler, so logBuf is safe to read
+	lines := parseLogLines(t, &logBuf)
+	if len(lines) != 1 || lines[0]["status"] != float64(http.StatusNotFound) {
+		t.Errorf("access log = %v, want one line with status 404", lines)
+	}
 }
 
 func TestMiddleware_StreamFlushAndGracefulShutdown(t *testing.T) {

@@ -168,6 +168,7 @@ Give the server health endpoints, safe JSON logs, and a shutdown that does not h
 - `GET /readyz`: `200` if a database ping succeeds within 5 s (allows for a Neon wake-up), otherwise `503`. The error is logged and never returned. Both `200` and `503` results are cached for 5 s and concurrent requests share one ping, because the endpoint is public. The shared ping runs on a server-scoped context (5 s timeout, cancelled only on shutdown), while each caller respects its own request context while waiting, so an early client disconnect cannot abort the ping for other callers or poison the cache.
 - Both send `Cache-Control: no-store`.
 - The router takes its dependencies explicitly: a pinger interface, the version, a logger, and the "stopping" signal for streams.
+- `ExtraRoutes` registers additional routes behind the same middleware; Phase 4 mounts the probe through it. (Added after the implementation review, F5.)
 
 #### 2. Request logging and panic recovery
 
@@ -469,17 +470,17 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 
 #### Automated
 
-- [x] 3.1 Image builds
-- [x] 3.2 Container runs as non-root and `/healthz` reports its version
-- [x] 3.3 `fly config validate` passes
+- [x] 3.1 Image builds — 1b08908
+- [x] 3.2 Container runs as non-root and `/healthz` reports its version — 1b08908
+- [x] 3.3 `fly config validate` passes — 1b08908
 - [ ] 3.4 `main` workflow run is green, including migrate, deploy, and smoke check
-- [x] 3.5 Exactly one Machine exists, in `fra`
+- [x] 3.5 Exactly one Machine exists, in `fra` — 1b08908
 
 #### Manual
 
-- [x] 3.6 Fly secrets contain `DATABASE_URL` and no migrator or admin credential
-- [x] 3.7 `production` environment is limited to `main` and holds both secrets
-- [x] 3.8 Fly logs show JSON lines with no secrets
+- [x] 3.6 Fly secrets contain `DATABASE_URL` and no migrator or admin credential — 1b08908
+- [x] 3.7 `production` environment is limited to `main` and holds both secrets — 1b08908
+- [x] 3.8 Fly logs show JSON lines with no secrets — 1b08908
 - [ ] 3.9 Rollback rehearsed with the previous image, then `main` redeployed
 - [ ] 3.10 Neon suspends after 30 idle minutes while Fly reports the Machine healthy
 

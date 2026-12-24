@@ -158,6 +158,11 @@ func ensureDatabase(ctx context.Context, conn *pgx.Conn, dbName string) (retErr 
 		if owner != "app_migrator" {
 			return fmt.Errorf("db: bootstrap: database %q exists with owner %q, want %q", dbName, owner, "app_migrator")
 		}
+		// Clear a temporary grant left behind by an interrupted earlier run.
+		// Without one, Postgres only raises a warning.
+		if _, err := conn.Exec(ctx, "REVOKE app_migrator FROM CURRENT_USER"); err != nil {
+			return fmt.Errorf("db: bootstrap: revoke leftover app_migrator grant: %w", err)
+		}
 		return nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {

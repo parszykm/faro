@@ -49,6 +49,11 @@ func (r *responseRecorder) WriteHeader(code int) {
 	if r.wroteHeader {
 		return
 	}
+	// 1xx responses are informational; the final status is still to come.
+	if code >= 100 && code < 200 && code != http.StatusSwitchingProtocols {
+		r.ResponseWriter.WriteHeader(code)
+		return
+	}
 	r.status = code
 	r.wroteHeader = true
 	r.ResponseWriter.WriteHeader(code)
@@ -61,6 +66,14 @@ func (r *responseRecorder) Write(p []byte) (int, error) {
 	n, err := r.ResponseWriter.Write(p)
 	r.bytes += int64(n)
 	return n, err
+}
+
+// FlushError records the implicit 200 that a flush before the first write sends.
+func (r *responseRecorder) FlushError() error {
+	if !r.wroteHeader {
+		r.WriteHeader(http.StatusOK)
+	}
+	return http.NewResponseController(r.ResponseWriter).Flush()
 }
 
 // loggingAndRecovery assigns a server-generated X-Request-ID, recovers panics
@@ -78,6 +91,8 @@ func loggingAndRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 		req := r.WithContext(withRequestID(r.Context(), reqID))
 		rw := &responseRecorder{ResponseWriter: w}
 
+		aborted := false // panicked after the response had started
+
 		defer func() {
 			if rec := recover(); rec != nil {
 				if rec == http.ErrAbortHandler {
@@ -90,6 +105,8 @@ func loggingAndRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 				)
 				if !rw.wroteHeader {
 					http.Error(rw, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
+				} else {
+					aborted = true
 				}
 			}
 
@@ -103,12 +120,12 @@ func loggingAndRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 			}
 
 			// Suppress noisy healthy probe logs; always log failures.
-			if (route == "GET /healthz" || route == "GET /readyz") && status < http.StatusBadRequest {
+			if !aborted && (route == "GET /healthz" || route == "GET /readyz") && status < http.StatusBadRequest {
 				return
 			}
 
 			level := slog.LevelInfo
-			if status >= http.StatusInternalServerError {
+			if aborted || status >= http.StatusInternalServerError {
 				level = slog.LevelError
 			}
 			logger.Log(req.Context(), level, "http request",
@@ -119,6 +136,12 @@ func loggingAndRecovery(logger *slog.Logger, next http.Handler) http.Handler {
 				"duration_ms", time.Since(start).Milliseconds(),
 				"bytes", rw.bytes,
 			)
+
+			if aborted {
+				// Cut the connection so the client cannot mistake a
+				// truncated body for a complete response.
+				panic(http.ErrAbortHandler)
+			}
 		}()
 
 		next.ServeHTTP(rw, req)
