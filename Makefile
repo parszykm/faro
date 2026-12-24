@@ -7,10 +7,11 @@ TEST_DATABASE_URL      ?= postgres://postgres@127.0.0.1:54329/postgres?sslmode=d
 HTTP_ADDR              ?= :8080
 TEST_FLAGS             ?=
 VERSION                ?= dev
+IMAGE_TAG              ?= faro:local
 
 export DATABASE_URL MIGRATION_DATABASE_URL TEST_DATABASE_URL HTTP_ADDR
 
-.PHONY: db-up db-down db-psql migrate test test-short test-managed verify-managed lint vuln build
+.PHONY: db-up db-down db-psql migrate test test-short test-managed verify-managed lint vuln build image
 
 db-up: ## Start local Postgres and wait until healthy
 	docker compose up -d --wait
@@ -46,3 +47,6 @@ vuln: ## Scan reachable dependencies for known vulnerabilities
 
 build: ## Build the server binary into bin/faro
 	go build -ldflags "-X main.version=$(VERSION)" -o bin/faro ./cmd/server
+
+image: ## Build the runtime container image with VERSION stamped in
+	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE_TAG) .

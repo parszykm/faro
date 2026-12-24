@@ -453,33 +453,33 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 
 #### Automated
 
-- [x] 2.1 `/healthz` returns `200` and never calls the pinger
-- [x] 2.2 `/readyz` returns `503` without error details on failure and shares one ping
-- [x] 2.3 Log line contains no secrets from header, query string, or path
-- [x] 2.4 Stream flushes through the middleware and shutdown finishes within 1 s
-- [x] 2.5 Full suite and lint pass
-- [x] 2.8 Malformed DSN errors never expose the password
+- [x] 2.1 `/healthz` returns `200` and never calls the pinger — df6caae
+- [x] 2.2 `/readyz` returns `503` without error details on failure and shares one ping — df6caae
+- [x] 2.3 Log line contains no secrets from header, query string, or path — df6caae
+- [x] 2.4 Stream flushes through the middleware and shutdown finishes within 1 s — df6caae
+- [x] 2.5 Full suite and lint pass — df6caae
+- [x] 2.8 Malformed DSN errors never expose the password — df6caae
 
 #### Manual
 
-- [x] 2.6 Stopping and starting local Postgres changes only `/readyz`, without a restart
-- [x] 2.7 Log output is readable JSON, one line per request
+- [x] 2.6 Stopping and starting local Postgres changes only `/readyz`, without a restart — df6caae
+- [x] 2.7 Log output is readable JSON, one line per request — df6caae
 
 ### Phase 3: Container, Fly.io and Auto-Deploy
 
 #### Automated
 
-- [ ] 3.1 Image builds
-- [ ] 3.2 Container runs as non-root and `/healthz` reports its version
-- [ ] 3.3 `fly config validate` passes
+- [x] 3.1 Image builds
+- [x] 3.2 Container runs as non-root and `/healthz` reports its version
+- [x] 3.3 `fly config validate` passes
 - [ ] 3.4 `main` workflow run is green, including migrate, deploy, and smoke check
-- [ ] 3.5 Exactly one Machine exists, in `fra`
+- [x] 3.5 Exactly one Machine exists, in `fra`
 
 #### Manual
 
-- [ ] 3.6 Fly secrets contain `DATABASE_URL` and no migrator or admin credential
-- [ ] 3.7 `production` environment is limited to `main` and holds both secrets
-- [ ] 3.8 Fly logs show JSON lines with no secrets
+- [x] 3.6 Fly secrets contain `DATABASE_URL` and no migrator or admin credential
+- [x] 3.7 `production` environment is limited to `main` and holds both secrets
+- [x] 3.8 Fly logs show JSON lines with no secrets
 - [ ] 3.9 Rollback rehearsed with the previous image, then `main` redeployed
 - [ ] 3.10 Neon suspends after 30 idle minutes while Fly reports the Machine healthy
 
