@@ -16,6 +16,9 @@ import (
 // goose_db_version table, on which app_user has no grants). Running it again
 // with nothing pending is a no-op.
 func Migrate(ctx context.Context, migratorDSN string) error {
+	if err := ValidateDSN(migratorDSN); err != nil {
+		return fmt.Errorf("db: migrate: %w", err)
+	}
 	sqlDB, err := sql.Open("pgx", migratorDSN)
 	if err != nil {
 		return fmt.Errorf("db: migrate: open: %w", err)

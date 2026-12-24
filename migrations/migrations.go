@@ -4,8 +4,8 @@
 // Layout:
 //
 //	migrations/*.sql             goose migrations (applied by db.Migrate as app_migrator)
-//	migrations/bootstrap/*.sql   cluster-level role bootstrap (applied by a superuser,
-//	                             outside goose; see BootstrapRoles)
+//	migrations/bootstrap/*.sql   cluster-level role bootstrap (applied by a superuser
+//	                             or CREATEROLE admin, outside goose; see BootstrapRoles)
 package migrations
 
 import (
@@ -23,8 +23,9 @@ var bootstrapRoles string
 // The bootstrap/ subdirectory is deliberately not part of it.
 var FS fs.FS = sqlFiles
 
-// BootstrapRoles returns the idempotent role bootstrap script
-// (bootstrap/roles.sql). It must run as a superuser before migrations.
+// BootstrapRoles returns the idempotent, adaptive role bootstrap script
+// (bootstrap/roles.sql). It runs as a superuser or non-superuser CREATEROLE
+// admin before migrations.
 func BootstrapRoles() string {
 	return bootstrapRoles
 }

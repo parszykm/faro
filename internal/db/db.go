@@ -46,6 +46,43 @@ func WithMaxConns(n int32) Option {
 	return func(o *options) { o.maxConns = n }
 }
 
+// ValidatePoolDSN verifies that dsn can be parsed by pgxpool without exposing
+// raw pgx parse errors (which may echo credentials from malformed DSNs).
+func ValidatePoolDSN(dsn string) error {
+	_, err := parsePoolConfig(dsn)
+	return err
+}
+
+// ValidateDSN verifies that dsn can be parsed by pgx without exposing raw pgx
+// parse errors.
+func ValidateDSN(dsn string) error {
+	if strings.TrimSpace(dsn) == "" {
+		return fmt.Errorf("%w (empty dsn)", ErrInvalidDSN)
+	}
+	if _, err := pgx.ParseConfig(dsn); err != nil {
+		return ErrInvalidDSN
+	}
+	return nil
+}
+
+func parsePoolConfig(dsn string) (*pgxpool.Config, error) {
+	if strings.TrimSpace(dsn) == "" {
+		return nil, fmt.Errorf("%w (empty dsn)", ErrInvalidDSN)
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, ErrInvalidDSN
+	}
+	// Pin minimum pool sizes to 0 so DSN query parameters cannot silently
+	// keep idle connections open and defeat Neon scale-to-zero.
+	cfg.MinConns = 0
+	cfg.MinIdleConns = 0
+	cfg.MaxConnIdleTime = maxConnIdleTime
+	cfg.MaxConnLifetime = maxConnLifetime
+	cfg.HealthCheckPeriod = healthCheckPeriod
+	return cfg, nil
+}
+
 // Open creates a connection pool for dsn. Connections are established
 // lazily; call Ping to fail fast on bad configuration.
 func Open(ctx context.Context, dsn string, opts ...Option) (*DB, error) {
@@ -54,13 +91,10 @@ func Open(ctx context.Context, dsn string, opts ...Option) (*DB, error) {
 		opt(&o)
 	}
 
-	cfg, err := pgxpool.ParseConfig(dsn)
+	cfg, err := parsePoolConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("db: parse dsn: %w", err)
+		return nil, fmt.Errorf("db: open: %w", err)
 	}
-	cfg.MaxConnIdleTime = maxConnIdleTime
-	cfg.MaxConnLifetime = maxConnLifetime
-	cfg.HealthCheckPeriod = healthCheckPeriod
 	if o.maxConns > 0 {
 		cfg.MaxConns = o.maxConns
 	}

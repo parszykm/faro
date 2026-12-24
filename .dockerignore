@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+bin/
+cmd/dbsetup/
+context/
+docs/
+scripts/
+*.md
+*.test
+coverage.*
+*.coverprofile
+.DS_Store

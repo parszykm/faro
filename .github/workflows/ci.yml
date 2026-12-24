@@ -4,13 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
@@ -43,3 +44,78 @@ jobs:
 
       - name: Test (unit + isolation integration, race detector)
         run: make test
+
+      - name: Test managed-Postgres path (non-superuser admin)
+        run: make test-managed
+
+      - name: Build container image
+        run: make image VERSION="${GITHUB_SHA}"
+
+  deploy:
+    needs: test
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ vars.APP_URL }}
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Migrate database
+        env:
+          MIGRATION_DATABASE_URL: ${{ secrets.MIGRATION_DATABASE_URL }}
+        run: go run ./cmd/server migrate
+
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+        with:
+          version: "0.5.41"
+
+      - name: Deploy to Fly.io
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --ha=false --build-arg "VERSION=${GITHUB_SHA}"
+
+      - name: Smoke check (/healthz version and /readyz)
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          EXPECTED_VERSION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APP_URL}" ]; then
+            echo "APP_URL environment variable is not set in GitHub environment 'production'" >&2
+            exit 1
+          fi
+          base_url="${APP_URL%/}"
+          deadline=$((SECONDS + 60))
+          last_health=""
+          last_ready=""
+
+          while [ "${SECONDS}" -lt "${deadline}" ]; do
+            health_body="$(curl -sS --max-time 5 -w '\n%{http_code}' "${base_url}/healthz" || true)"
+            health_code="${health_body##*$'\n'}"
+            health_json="${health_body%$'\n'*}"
+            health_ver="$(printf '%s' "${health_json}" | jq -r '.version // empty' 2>/dev/null || true)"
+            last_health="status=${health_code} version=${health_ver}"
+
+            ready_code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${base_url}/readyz" || true)"
+            last_ready="status=${ready_code}"
+
+            if [ "${health_code}" = "200" ] && [ "${health_ver}" = "${EXPECTED_VERSION}" ] && [ "${ready_code}" = "200" ]; then
+              echo "Smoke check passed: ${last_health}, readyz=${last_ready}"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Smoke check failed after 60s (expected version=${EXPECTED_VERSION}): healthz(${last_health}), readyz(${last_ready})" >&2
+          exit 1

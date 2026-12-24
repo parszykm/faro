@@ -10,19 +10,24 @@
 --   app_definer   NOLOGIN  Owns schema app_sys and the approved SECURITY
 --                          DEFINER functions (the reviewable bypass surface).
 --
--- None of the roles is SUPERUSER, BYPASSRLS or CREATEROLE.
+-- None of the roles is SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB or
+-- REPLICATION.
 --
 -- Properties:
---   * Idempotent: safe to run any number of times; attributes are re-asserted
---     on every run so drift is corrected.
+--   * Idempotent: safe to run any number of times.
+--   * Adaptive: inspects pg_roles and issues ALTER ROLE only for attributes
+--     that differ from the model. When an attribute has drifted and the
+--     current role lacks privilege to fix it, raises an exception naming the
+--     role and attribute.
+--   * Works as either a superuser (local Docker / CI) or a non-superuser
+--     admin with CREATEROLE (managed providers such as Neon).
 --   * Sets no passwords. Local Docker and CI use loopback trust auth;
---     production credentials are provisioned separately (F-02).
+--     managed deployments set passwords via cmd/dbsetup in the same
+--     transaction.
 --   * Creates no databases.
---   * Requires a superuser (local Docker / CI). Managed providers may need a
---     provider-specific variant (see plan Migration Notes).
 --
 -- Consumers: docker-compose initdb (local), internal/dbtest harness
--- (local + CI), production bootstrap (F-02).
+-- (local + CI), cmd/dbsetup (managed / production).
 
 DO $$
 BEGIN
@@ -38,9 +43,49 @@ BEGIN
 END
 $$;
 
-ALTER ROLE app_migrator LOGIN   NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
-ALTER ROLE app_user     LOGIN   NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
-ALTER ROLE app_definer  NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+-- Re-assert role attributes only where they differ from the model so a
+-- non-superuser admin can run this script cleanly when there is no drift,
+-- while drift is still corrected where permitted and flagged clearly where not.
+DO $$
+DECLARE
+    spec record;
+    cur  record;
+    fix  record;
+BEGIN
+    FOR spec IN
+        SELECT * FROM (VALUES
+            ('app_migrator', true),
+            ('app_user',     true),
+            ('app_definer',  false)
+        ) AS t(rolname, want_login)
+    LOOP
+        SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication, rolcanlogin
+        INTO STRICT cur
+        FROM pg_roles
+        WHERE rolname = spec.rolname;
+
+        FOR fix IN
+            SELECT * FROM (VALUES
+                ('SUPERUSER',   cur.rolsuper,       false,           'NOSUPERUSER'),
+                ('BYPASSRLS',   cur.rolbypassrls,   false,           'NOBYPASSRLS'),
+                ('CREATEROLE',  cur.rolcreaterole,  false,           'NOCREATEROLE'),
+                ('CREATEDB',    cur.rolcreatedb,    false,           'NOCREATEDB'),
+                ('REPLICATION', cur.rolreplication, false,           'NOREPLICATION'),
+                ('LOGIN',       cur.rolcanlogin,    spec.want_login, CASE WHEN spec.want_login THEN 'LOGIN' ELSE 'NOLOGIN' END)
+            ) AS a(attr, actual, desired, clause)
+            WHERE a.actual IS DISTINCT FROM a.desired
+        LOOP
+            BEGIN
+                EXECUTE format('ALTER ROLE %I %s', spec.rolname, fix.clause);
+            EXCEPTION WHEN insufficient_privilege THEN
+                RAISE EXCEPTION 'cannot correct drifted attribute % on role % as %: %',
+                    fix.attr, spec.rolname, current_user, SQLERRM
+                    USING ERRCODE = 'insufficient_privilege';
+            END;
+        END LOOP;
+    END LOOP;
+END
+$$;
 
 -- Membership: app_migrator -> app_definer (needed to transfer function
 -- ownership). app_user must never hold either privileged role; remove any
@@ -63,6 +108,15 @@ BEGIN
               AND r.rolname = privileged
         ) THEN
             EXECUTE format('REVOKE %I FROM app_user', privileged);
+        END IF;
+    END LOOP;
+
+    -- REVOKE only warns when another role made the grant, so verify.
+    FOREACH privileged IN ARRAY ARRAY['app_definer', 'app_migrator'] LOOP
+        IF pg_has_role('app_user', privileged, 'MEMBER') THEN
+            RAISE EXCEPTION 'cannot remove membership of app_user in % as %: revoke it as the role that granted it',
+                privileged, current_user
+                USING ERRCODE = 'insufficient_privilege';
         END IF;
     END LOOP;
 END

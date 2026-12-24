@@ -29,7 +29,7 @@ type Querier interface {
 const userSchemas = `n.nspname <> 'information_schema' AND n.nspname NOT LIKE 'pg\_%'`
 
 // CatalogViolations inspects the system catalog of the database q is
-// connected to (as a superuser) and returns one human-readable line per
+// connected to and returns one human-readable line per
 // isolation rule violation. An empty result means the schema is clean.
 //
 // Rules (all non-system schemas):
