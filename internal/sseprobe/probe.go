@@ -21,7 +21,7 @@ const (
 	minTokenLen = 32
 
 	defaultPingInterval = 15 * time.Second
-	writeTimeout        = 10 * time.Second
+	defaultWriteTimeout = 10 * time.Second
 	maxStreams          = 10
 
 	maxFailSeconds  = 60
@@ -56,6 +56,7 @@ type Probe struct {
 	stopping     <-chan struct{}
 	startedAt    time.Time
 	pingInterval time.Duration
+	writeTimeout time.Duration
 
 	mu        sync.Mutex
 	streams   map[*stream]struct{}
@@ -78,26 +79,34 @@ func New(token, version string, stopping <-chan struct{}) (*Probe, error) {
 		stopping:     stopping,
 		startedAt:    time.Now(),
 		pingInterval: defaultPingInterval,
+		writeTimeout: defaultWriteTimeout,
 		streams:      make(map[*stream]struct{}),
 	}, nil
 }
 
 // Register adds the probe routes to mux. The token is a path wildcard, so
-// request logs show only the route pattern.
+// request logs show only the route pattern. Patterns omit HTTP methods so
+// guard verifies the token in constant time before method checks (wrong-token
+// requests always receive 404 regardless of method).
 func (p *Probe) Register(mux *http.ServeMux) {
-	mux.HandleFunc("GET /_probe/{token}", p.guard(p.redirectToPage))
-	mux.HandleFunc("GET /_probe/{token}/{$}", p.guard(p.servePage))
-	mux.HandleFunc("GET /_probe/{token}/stream", p.guard(p.serveStream))
-	mux.HandleFunc("POST /_probe/{token}/fail", p.guard(p.serveFail))
-	mux.HandleFunc("POST /_probe/{token}/stall", p.guard(p.serveStall))
+	mux.HandleFunc("/_probe/{token}", p.guard(http.MethodGet, p.redirectToPage))
+	mux.HandleFunc("/_probe/{token}/{$}", p.guard(http.MethodGet, p.servePage))
+	mux.HandleFunc("/_probe/{token}/stream", p.guard(http.MethodGet, p.serveStream))
+	mux.HandleFunc("/_probe/{token}/fail", p.guard(http.MethodPost, p.serveFail))
+	mux.HandleFunc("/_probe/{token}/stall", p.guard(http.MethodPost, p.serveStall))
 }
 
-func (p *Probe) guard(next http.HandlerFunc) http.HandlerFunc {
+func (p *Probe) guard(method string, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		if subtle.ConstantTimeCompare([]byte(r.PathValue("token")), []byte(p.token)) != 1 {
 			http.NotFound(w, r)
+			return
+		}
+		if r.Method != method && !(method == http.MethodGet && r.Method == http.MethodHead) {
+			w.Header().Set("Allow", method)
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 			return
 		}
 		next(w, r)
@@ -124,18 +133,26 @@ func (p *Probe) serveStream(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "text/event-stream")
 	rc := http.NewResponseController(w)
+	// Ensure net/http's finishRequest (chunked EOF flush) has a fresh bounded
+	// deadline even if the stream was idle longer than writeTimeout.
+	defer func() {
+		_ = rc.SetWriteDeadline(time.Now().Add(p.writeTimeout))
+	}()
 	send := func(event string, data any) error {
 		payload, err := json.Marshal(data)
 		if err != nil {
 			return err
 		}
-		if err := rc.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil {
+		if err := rc.SetWriteDeadline(time.Now().Add(p.writeTimeout)); err != nil {
 			return err
 		}
 		if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event, payload); err != nil {
 			return err
 		}
-		return rc.Flush()
+		if err := rc.Flush(); err != nil {
+			return err
+		}
+		return rc.SetWriteDeadline(time.Time{})
 	}
 
 	if err := send("state", map[string]string{

@@ -87,7 +87,9 @@ function lost(reason) {
 function retry(reason) {
   lost(reason);
   const base = Math.min(BACKOFF_MAX, BACKOFF_MIN * 2 ** attempt);
-  const delay = Math.min(BACKOFF_MAX, base * (1 + Math.random() * 0.3));
+  const cap = Math.min(BACKOFF_MAX, base * 1.3);
+  const low = Math.min(base, BACKOFF_MAX * 0.75);
+  const delay = low + Math.random() * (cap - low);
   attempt++;
   retryTimer = setTimeout(connect, delay);
 }

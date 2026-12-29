@@ -157,6 +157,7 @@ Lookups that run before a venue is known (owner login and session, bar session, 
   - requests a screen Wake Lock where available.
 - **Full state, no deltas:** State travels in a single event type, `queue`, always containing the full current active queue plus server time (for clock-skew-safe wait timers). It is sent on connect and after every change. Queues are short, so this costs little and removes lost-update and ordering bugs. The handler subscribes to the broker before reading the first snapshot, so no change falls in between.
 - **Heartbeat:** a named `ping` event every 15 s. An SSE comment (`: ping`) would keep the proxy connection open but is invisible to JavaScript, so the watchdog could not use it.
+- **Measured recovery (F-02):** pending post-merge tablet verification in `context/changes/deploy-health-baseline/tablet-verification.md` (replace with measured iPadOS Safari and Android Chrome results once recorded).
 - Dismiss and Undo actions use standard `POST` endpoints (`POST /api/v1/bar/calls/{id}/dismiss`, `POST /api/v1/bar/calls/{id}/undo`).
 
 ### Event Broker & Horizontal Scaling Seam

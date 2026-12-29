@@ -488,12 +488,12 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 
 #### Automated
 
-- [x] 4.1 Probe routes return `404` without a token configured or with a wrong token
-- [x] 4.2 A short token makes `serve` fail at start-up
-- [x] 4.3 Stream sends `state` then pings, and ends within 1 s of shutdown
-- [x] 4.4 `fail` returns `502` then recovers; `stall` affects only already open streams
-- [x] 4.5 Probe token never appears in captured logs
-- [x] 4.6 Full suite, lint, and image build pass
+- [x] 4.1 Probe routes return `404` without a token configured or with a wrong token — 8f703ef
+- [x] 4.2 A short token makes `serve` fail at start-up — 8f703ef
+- [x] 4.3 Stream sends `state` then pings, and ends within 1 s of shutdown — 8f703ef
+- [x] 4.4 `fail` returns `502` then recovers; `stall` affects only already open streams — 8f703ef
+- [x] 4.5 Probe token never appears in captured logs — 8f703ef
+- [x] 4.6 Full suite, lint, and image build pass — 8f703ef
 
 #### Manual
 

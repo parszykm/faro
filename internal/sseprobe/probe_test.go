@@ -164,7 +164,28 @@ func TestProbe_WrongTokenOrNotConfiguredReturns404(t *testing.T) {
 			if rec.Code != http.StatusNotFound {
 				t.Errorf("%s: %s %q = %d, want 404", tc.name, route.method, route.path, rec.Code)
 			}
+			// Wrong HTTP method with invalid/absent token must also return 404,
+			// never 405 before token verification.
+			otherMethod := http.MethodPost
+			if route.method == http.MethodPost {
+				otherMethod = http.MethodGet
+			}
+			rec = httptest.NewRecorder()
+			tc.handler.ServeHTTP(rec, httptest.NewRequest(otherMethod, "/_probe/"+tc.token+route.path, nil))
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("%s: wrong method %s %q = %d, want 404", tc.name, otherMethod, route.path, rec.Code)
+			}
 		}
+	}
+
+	// Valid token with wrong method returns 405 with Allow and security headers.
+	rec := httptest.NewRecorder()
+	configured.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_probe/"+testToken+"/fail", nil))
+	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != http.MethodPost {
+		t.Errorf("valid token wrong method: status=%d Allow=%q, want 405 POST", rec.Code, rec.Header().Get("Allow"))
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" || rec.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("valid token 405 headers = %v", rec.Header())
 	}
 }
 
@@ -331,7 +352,7 @@ func TestProbe_TokenNeverLogged(t *testing.T) {
 		t.Fatalf("stream = %d, want 502", resp.StatusCode)
 	}
 
-	want := "GET /_probe/{token}/stream"
+	want := "/_probe/{token}/stream"
 	deadline := time.Now().Add(2 * time.Second)
 	for !strings.Contains(logs.String(), want) {
 		if time.Now().After(deadline) {
@@ -341,5 +362,54 @@ func TestProbe_TokenNeverLogged(t *testing.T) {
 	}
 	if strings.Contains(logs.String(), testToken) {
 		t.Fatalf("logs contain the probe token:\n%s", logs.String())
+	}
+}
+
+// TestProbe_CleanEOFAfterWriteTimeoutElapses verifies that returning from
+// serveStream after more than writeTimeout of idle silence still finishes the
+// HTTP/1.1 chunked body cleanly rather than failing with an expired conn
+// write deadline.
+func TestProbe_CleanEOFAfterWriteTimeoutElapses(t *testing.T) {
+	probe, err := New(testToken, "test-sha", nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	probe.pingInterval = time.Hour
+	probe.writeTimeout = 40 * time.Millisecond
+
+	srv := httptest.NewServer(httpapi.NewRouter(httpapi.Config{
+		Version:     "test-sha",
+		Logger:      slog.New(slog.DiscardHandler),
+		ExtraRoutes: probe.Register,
+	}))
+	t.Cleanup(func() {
+		srv.CloseClientConnections()
+		srv.Close()
+	})
+	base := srv.URL + "/_probe/" + testToken
+
+	resp, err := http.Get(base + "/stream")
+	if err != nil {
+		t.Fatalf("GET stream: %v", err)
+	}
+	defer resp.Body.Close()
+
+	br := bufio.NewReader(resp.Body)
+	for range 3 { // "event: state\n", "data: ...\n", "\n"
+		if _, err := br.ReadString('\n'); err != nil {
+			t.Fatalf("read state event: %v", err)
+		}
+	}
+
+	// Wait longer than writeTimeout so a leaked deadline would have expired.
+	time.Sleep(2 * probe.writeTimeout)
+
+	if failResp, _ := post(t, base+"/fail?seconds=1"); failResp.StatusCode != http.StatusOK {
+		t.Fatalf("fail = %d", failResp.StatusCode)
+	}
+
+	rest, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("stream did not terminate with clean EOF after idle > writeTimeout: %v (trailing=%q)", err, rest)
 	}
 }
