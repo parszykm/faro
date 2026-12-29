@@ -26,6 +26,7 @@ import (
 	"github.com/parszykm/faro/internal/httpapi"
 	"github.com/parszykm/faro/internal/sseprobe"
 	"github.com/parszykm/faro/internal/venue"
+	"github.com/parszykm/faro/internal/webui"
 )
 
 // version is stamped at build time via -ldflags "-X main.version=<sha>".
@@ -98,6 +99,11 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 		stopOnce.Do(func() { close(stopping) })
 	}
 
+	spaFS, err := webui.DistFS()
+	if err != nil {
+		return fmt.Errorf("load embedded web assets: %w", err)
+	}
+
 	authSvc := auth.NewService(database)
 	venueSvc := venue.NewService(database)
 	loginLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{})
@@ -109,7 +115,7 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 		CookieSecure:    cfg.cookieSecure,
 		TrustFlyHeaders: cfg.trustFlyHeaders,
 		PublicOrigin:    cfg.publicOrigin,
-		SPA:             nil, // wired to webui.DistFS() in Phase 4
+		SPA:             spaFS,
 	})
 
 	var probe *sseprobe.Probe

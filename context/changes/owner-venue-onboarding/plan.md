@@ -540,25 +540,25 @@ Bootstrap the React + TypeScript + Vite + Tailwind v4 SPA in `web/`, embed its b
 
 #### Automated
 
-- [x] 3.1 Unit tests pass without database: `make test-short`
-- [x] 3.2 Full Go test suite (including end-to-end HTTP multi-tenant isolation tests) passes with `-race`: `make test`
-- [x] 3.3 Linting and binary build pass: `make lint && make build`
+- [x] 3.1 Unit tests pass without database: `make test-short` — 60a6531
+- [x] 3.2 Full Go test suite (including end-to-end HTTP multi-tenant isolation tests) passes with `-race`: `make test` — 60a6531
+- [x] 3.3 Linting and binary build pass: `make lint && make build` — 60a6531
 
 #### Manual
 
-- [x] 3.4 Start local dev server (`COOKIE_SECURE=false`), verify `/healthz` still returns `200`, sign in via `curl`, create a venue, confirm second `POST` returns `409`, and verify logout revokes the cookie
+- [x] 3.4 Start local dev server (`COOKIE_SECURE=false`), verify `/healthz` still returns `200`, sign in via `curl`, create a venue, confirm second `POST` returns `409`, and verify logout revokes the cookie — 60a6531
 
 ### Phase 4: Frontend SPA (`web/`), Warm Lighthouse UI & Build/CI/Docker Integration
 
 #### Automated
 
-- [ ] 4.1 Frontend type-check, tests, and production bundle pass: `npm --prefix web run typecheck && npm --prefix web run test && npm --prefix web run build`
-- [ ] 4.2 Go lint, full test suite (with `-race`), and single-binary build with embedded SPA pass: `make lint && make test && make build`
-- [ ] 4.3 `git status` shows no untracked build artifacts under `internal/webui/dist/` (only tracked `.gitkeep`) and `go list ./...` lists no `node_modules` paths
-- [ ] 4.4 Docker multi-stage build succeeds cleanly: `make image IMAGE_TAG=faro:s01-check`
+- [x] 4.1 Frontend type-check, tests, and production bundle pass: `npm --prefix web run typecheck && npm --prefix web run test && npm --prefix web run build`
+- [x] 4.2 Go lint, full test suite (with `-race`), and single-binary build with embedded SPA pass: `make lint && make test && make build`
+- [x] 4.3 `git status` shows no untracked build artifacts under `internal/webui/dist/` (only tracked `.gitkeep`) and `go list ./...` lists no `node_modules` paths
+- [x] 4.4 Docker multi-stage build succeeds cleanly: `make image IMAGE_TAG=faro:s01-check`
 
 #### Manual
 
-- [ ] 4.5 Provision Owner A and Owner B via CLI, complete sign-in and venue creation (including identical venue name) in two isolated browser sessions against `bin/faro serve`, and confirm strict isolation across reloads
-- [ ] 4.6 Verify unauthenticated `/app` redirects to `/login`, `/bar` defaults to Warm Dark with zero venue metadata, Dark/Light toggle persists, EN/PL switcher toggles copy, and desktop + tablet layouts look clean
-- [ ] 4.7 Run `bin/faro owner reset-password` for an active owner and confirm immediate redirect to `/login` (`401`) on refresh
+- [x] 4.5 Provision Owner A and Owner B via CLI, complete sign-in and venue creation (including identical venue name) in two isolated browser sessions against `bin/faro serve`, and confirm strict isolation across reloads
+- [x] 4.6 Verify unauthenticated `/app` redirects to `/login`, `/bar` defaults to Warm Dark with zero venue metadata, Dark/Light toggle persists, EN/PL switcher toggles copy, and desktop + tablet layouts look clean
+- [x] 4.7 Run `bin/faro owner reset-password` for an active owner and confirm immediate redirect to `/login` (`401`) on refresh

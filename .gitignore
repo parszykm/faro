@@ -1,6 +1,9 @@
 # Build output
 bin/
 *.test
+web/node_modules/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
 
 # Coverage
 coverage.*
@@ -10,6 +13,8 @@ coverage.*
 .env
 .env.*
 !.env.example
+web/.env
+web/.env.*
 
 # OS / editor noise
 .DS_Store

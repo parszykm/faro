@@ -39,6 +39,28 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix web ci
+
+      - name: Frontend typecheck, test, and build
+        run: |
+          npm --prefix web run typecheck
+          npm --prefix web run test
+          npm --prefix web run build
+
+      - name: Guard Go module against web/node_modules
+        run: |
+          if go list ./... | grep -q node_modules; then
+            echo "go list ./... picked up node_modules" >&2
+            exit 1
+          fi
+
       - name: Lint (gofmt + go vet)
         run: make lint
 

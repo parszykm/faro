@@ -2,6 +2,11 @@
 .github
 .env
 .env.*
+web/.env
+web/.env.*
+web/node_modules/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
 bin/
 cmd/dbsetup/
 context/

@@ -11,7 +11,7 @@ IMAGE_TAG              ?= faro:local
 
 export DATABASE_URL MIGRATION_DATABASE_URL TEST_DATABASE_URL HTTP_ADDR
 
-.PHONY: db-up db-down db-psql migrate test test-short test-managed verify-managed lint vuln build image
+.PHONY: db-up db-down db-psql migrate test test-short test-managed verify-managed lint vuln build build-go image web-install web-typecheck web-test web-build web-dev
 
 db-up: ## Start local Postgres and wait until healthy
 	docker compose up -d --wait
@@ -37,16 +37,33 @@ test-managed: ## Test managed-Postgres bootstrap, migrations, and isolation with
 verify-managed: ## Run the managed verification suite against MANAGED_*_URL env vars
 	go test -race -count=1 -tags managed -run '^TestManaged' $(TEST_FLAGS) ./internal/db
 
-lint: ## gofmt must be clean, then go vet
-	@out="$$(gofmt -l .)"; if [ -n "$$out" ]; then echo "gofmt needed on:"; echo "$$out"; exit 1; fi
+lint: ## gofmt must be clean (Go packages only), then go vet
+	@out="$$(gofmt -l $$(go list -f '{{.Dir}}' ./...))"; if [ -n "$$out" ]; then echo "gofmt needed on:"; echo "$$out"; exit 1; fi
 	go vet ./...
 	go vet -tags managed ./...
 
 vuln: ## Scan reachable dependencies for known vulnerabilities
 	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
-build: ## Build the server binary into bin/faro
+web-install: ## Install frontend dependencies
+	npm --prefix web ci
+
+web-typecheck: ## Type-check the frontend TypeScript code
+	npm --prefix web run typecheck
+
+web-test: ## Run frontend Vitest unit & component tests
+	npm --prefix web run test
+
+web-build: ## Build the frontend SPA into internal/webui/dist
+	npm --prefix web run build
+
+web-dev: ## Run Vite dev server (proxies /api and /healthz to :8080)
+	npm --prefix web run dev
+
+build-go: ## Build only the Go binary without rebuilding web assets
 	go build -ldflags "-X main.version=$(VERSION)" -o bin/faro ./cmd/server
+
+build: web-build build-go ## Build the frontend SPA and embed it into bin/faro
 
 image: ## Build the runtime container image with VERSION stamped in
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE_TAG) .
