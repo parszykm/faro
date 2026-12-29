@@ -2,7 +2,7 @@
 project: "Faro"
 status: draft
 created: 2026-12-15
-updated: 2026-12-22
+updated: 2026-12-29
 aligned_with:
   - context/foundation/prd.md
   - context/foundation/tech-stack.md
@@ -37,6 +37,7 @@ A single repository produces one deployable Docker image containing the compiled
 ```text
 faro/
 ├── cmd/server/          # Application entrypoint (serve, migrate), config, graceful shutdown
+├── cmd/dbsetup/         # Managed-Postgres role, password and database setup (not in the runtime image)
 ├── internal/
 │   ├── auth/            # Owner auth, bar-tablet pairing/session tokens, middleware
 │   ├── venue/           # Venue lifecycle (1 venue per owner in MVP)
@@ -46,11 +47,13 @@ faro/
 │   ├── realtime/        # EventBroker interface, in-memory hub (MVP), SSE handler
 │   ├── db/              # VenueID, pgxpool setup, WithVenue RLS tx helper, migration runner
 │   ├── dbtest/          # Integration harness: fresh migrated DB per test, catalog drift guard
-│   └── httpapi/         # Router, middleware (rate-limit, logging, auth), SPA static handler
+│   ├── sseprobe/        # Temporary live-connection probe (F-02), removed in S-03
+│   └── httpapi/         # Router, health checks, middleware (rate-limit, logging, auth), SPA static handler
 ├── web/                 # Vite + React + TypeScript + Tailwind SPA
 │   └── src/             # Owner Console, Bar Queue Screen, Minimalist Lamp Simulator
 ├── migrations/          # Go package embedding goose SQL migrations (schema + RLS policies)
 │   └── bootstrap/       # roles.sql: cluster-level role bootstrap, applied outside goose
+├── docs/runbook.md      # Setup, deploy, rollback and recovery procedures
 ├── Dockerfile           # Multi-stage build: Node (web/dist) -> Go binary -> minimal runtime image
 └── docker-compose.yml   # Local PostgreSQL for development & integration tests
 ```
@@ -146,13 +149,15 @@ Lookups that run before a venue is known (owner login and session, bar session, 
 ### Transport: Server-Sent Events (SSE)
 - Endpoint: `GET /api/v1/bar/stream` served directly by Go `net/http` (`Content-Type: text/event-stream`).
 - **Client reconnect is explicit, not assumed.** Native `EventSource` retries after network errors, but a non-200 response (e.g., a `502` during a deploy) closes it permanently. The bar client therefore:
-  - recreates the stream with backoff and jitter whenever it closes;
+  - recreates the stream with backoff and jitter (0.5 s doubling to a 4 s cap) whenever it closes;
+  - gives up on a connection attempt after 5 s without a first event and starts a new one, because Fly can hold a request while no Machine is healthy and `EventSource` then stays in `CONNECTING` without an error;
   - runs a watchdog that reopens the stream after 45 s without any event;
   - reconnects on `visibilitychange` and `online`, i.e. after the tablet wakes;
   - checks `GET /api/v1/bar/queue` after repeated failures, because `EventSource` hides the status code: `401` shows the bar-pairing screen, anything else stays in `Reconnecting…`;
   - requests a screen Wake Lock where available.
 - **Full state, no deltas:** State travels in a single event type, `queue`, always containing the full current active queue plus server time (for clock-skew-safe wait timers). It is sent on connect and after every change. Queues are short, so this costs little and removes lost-update and ordering bugs. The handler subscribes to the broker before reading the first snapshot, so no change falls in between.
 - **Heartbeat:** a named `ping` event every 15 s. An SSE comment (`: ping`) would keep the proxy connection open but is invisible to JavaScript, so the watchdog could not use it.
+- **Measured recovery (F-02):** pending post-merge tablet verification in `context/changes/deploy-health-baseline/tablet-verification.md` (replace with measured iPadOS Safari and Android Chrome results once recorded).
 - Dismiss and Undo actions use standard `POST` endpoints (`POST /api/v1/bar/calls/{id}/dismiss`, `POST /api/v1/bar/calls/{id}/undo`).
 
 ### Event Broker & Horizontal Scaling Seam

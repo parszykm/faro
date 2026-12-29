@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/parszykm/faro/internal/db"
+	"github.com/parszykm/faro/internal/sseprobe"
 )
 
 const defaultHTTPAddr = ":8080"
@@ -12,6 +13,7 @@ const defaultHTTPAddr = ":8080"
 type serveConfig struct {
 	databaseURL string // app_user DSN (subject to forced RLS)
 	httpAddr    string
+	probeToken  string // enables the temporary SSE probe; removed in S-03
 }
 
 func loadServeConfig() (serveConfig, error) {
@@ -26,7 +28,13 @@ func loadServeConfig() (serveConfig, error) {
 	if addr == "" {
 		addr = defaultHTTPAddr
 	}
-	return serveConfig{databaseURL: dsn, httpAddr: addr}, nil
+	probeToken := os.Getenv("SSE_PROBE_TOKEN")
+	if probeToken != "" {
+		if err := sseprobe.ValidateToken(probeToken); err != nil {
+			return serveConfig{}, fmt.Errorf("SSE_PROBE_TOKEN: %w", err)
+		}
+	}
+	return serveConfig{databaseURL: dsn, httpAddr: addr, probeToken: probeToken}, nil
 }
 
 func loadMigrateConfig() (string, error) {

@@ -3,6 +3,7 @@
 // Usage:
 //
 //	faro [serve]   run the HTTP server (needs DATABASE_URL; HTTP_ADDR defaults to :8080)
+//	               SSE_PROBE_TOKEN enables the temporary SSE probe
 //	faro migrate   apply embedded migrations (needs MIGRATION_DATABASE_URL)
 package main
 
@@ -21,6 +22,7 @@ import (
 
 	"github.com/parszykm/faro/internal/db"
 	"github.com/parszykm/faro/internal/httpapi"
+	"github.com/parszykm/faro/internal/sseprobe"
 )
 
 // version is stamped at build time via -ldflags "-X main.version=<sha>".
@@ -91,12 +93,21 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 		stopOnce.Do(func() { close(stopping) })
 	}
 
-	handler := httpapi.NewRouter(httpapi.Config{
+	routerCfg := httpapi.Config{
 		Pinger:   database,
 		Version:  version,
 		Logger:   logger,
 		Stopping: stopping,
-	})
+	}
+	if cfg.probeToken != "" {
+		probe, err := sseprobe.New(cfg.probeToken, version, stopping)
+		if err != nil {
+			return err
+		}
+		routerCfg.ExtraRoutes = probe.Register
+		logger.Warn("sse probe enabled")
+	}
+	handler := httpapi.NewRouter(routerCfg)
 
 	// Bind before logging, so a busy port fails start-up with a clear error.
 	ln, err := net.Listen("tcp", cfg.httpAddr)

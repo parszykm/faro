@@ -1,7 +1,7 @@
 ---
 project: faro
 researched_at: 2026-12-15
-updated: 2026-12-22
+updated: 2026-12-29
 recommended_platform: Fly.io
 runner_up: Railway
 context_type: mvp
@@ -29,7 +29,7 @@ Prices and limits checked 2026-12-22.
 | Paying customers | Neon Launch or Supabase Pro | from ~$19 / $25 | Re-evaluate backup and support needs |
 
 - **A free tier must never serve a live restaurant.** Always-on use needs about 182 CU-hours a month, so Neon Free would suspend the database mid-month. Supabase Free pauses after a week of inactivity and has no backups.
-- **Neon is conditional on the role check in F-02:** the provider must support `app_migrator`, `app_user`, and `app_definer` as designed.
+- **Neon passed the role check (F-02, 2026-12-23):** it supports `app_migrator`, `app_user`, and `app_definer` as designed, verified with `make verify-managed`.
 - Expected total: near $0–3 while building the MVP, about $20–25 during a pilot.
 
 ## Platform Comparison
@@ -96,9 +96,10 @@ Six months after launching Faro's Go backend on Fly.io, Friday evening dinner se
 - **Secrets**: Stored encrypted in Fly.io's per-app secret vault via `fly secrets set DATABASE_URL=...` (and `FLY_API_TOKEN` in GitHub Actions Secrets for CI); secrets are write-only (never readable in plaintext via CLI/UI) and rotated by running `fly secrets set` (triggers a controlled rolling Machine restart).
 - **Migrations**: Run `faro migrate` as a separate GitHub Actions step before the deploy. `MIGRATION_DATABASE_URL` lives only in GitHub Actions secrets, never in the Fly app: a compromised server holding `app_migrator` credentials could bypass RLS. Do not use Fly's `release_command`, which would need that secret in the app.
 - **Deploy window**: Auto-deploy on merge is fine while lamps are simulated. From the first pilot restaurant on, deploy only outside service hours, behind a manual approval.
-- **Rollback**: List releases with `fly releases --app faro`, then redeploy the prior known-good image with `fly deploy --app faro --image <previous-image-ref>` (~30–60 s revert). Database migrations do not roll back automatically—use backward-compatible expand/contract SQL migrations so older Go binaries remain compatible.
+- **Health checks**: Fly checks `/healthz`, which never touches the database. A check on `/readyz` every 15 s would keep Neon awake (about 182 CU-hours a month against a limit of 100), and a database outage would make Fly stop routing to the only Machine.
+- **Rollback**: Redeploy the prior image with `fly deploy --image` (18 s when rehearsed on 2026-12-24); steps in `docs/runbook.md`. Database migrations do not roll back automatically—use backward-compatible expand/contract SQL migrations so older Go binaries remain compatible.
 - **Approval**: Human approval required before promoting breaking DB migrations, rotating primary signing/device secrets, modifying RLS policies, or deleting/scaling down the production database; AI agents may run read-only diagnostics (`fly status`, `fly logs`, `fly releases`), local tests, and PR checks unattended.
-- **Logs**: Read-only runtime log inspection via `fly logs --app faro --no-tail` (snapshot) or `fly logs --app faro` (live stream), and deployment health via `fly status --app faro` and `fly machine list --app faro`.
+- **Logs**: Read-only runtime log inspection via `fly logs --app parszykm-faro --no-tail` (snapshot) or without `--no-tail` (live stream), and deployment health via `fly status` and `fly machine list`.
 
 ## Risk Register
 
@@ -107,37 +108,18 @@ Six months after launching Faro's Go backend on Fly.io, Friday evening dinner se
 | Fly Proxy silently drops idle SSE streams after 60 s, freezing bar tablets | Devil's advocate / Research finding | H | H | Emit a named SSE `ping` event every 15 s in the Go handler; client watchdog reopens the stream after 45 s of silence; full queue sent on every connect |
 | `EventSource` stops retrying after a non-200 response (e.g., `502` during deploy) | Architecture review 2026-12-22 | H | H | Client recreates the stream itself with backoff (`architecture.md` §7); test it against a forced `502` in F-02 and S-03 |
 | Free-tier CU-hours run out and the database is suspended mid-month | Architecture review 2026-12-22 | H | H | Free tier only with simulated lamps; paid plan before the first real restaurant; no frequent background queries |
-| Managed Postgres rejects the three-role bootstrap (`ALTER ROLE ... NOSUPERUSER` requires a superuser) | Architecture review 2026-12-22 | H | H | Verify on Neon first in F-02 and write a provider variant of `roles.sql`; change provider if the role model cannot be kept |
-| `fly launch` leaves `auto_stop_machines = 'stop'` or 2 Machines running | Unknown unknowns / Pre-mortem | H | M | Explicitly commit `auto_stop_machines = 'off'`, `min_machines_running = 1` in `fly.toml`, and verify `fly scale count 1 --app faro` after initial launch |
+| Managed Postgres rejects the three-role bootstrap (`ALTER ROLE ... NOSUPERUSER` requires a superuser) | Architecture review 2026-12-22 | H | H | **Closed (F-02):** `roles.sql` changes only drifted attributes, and the model is verified on Neon; CI repeats the check with a non-superuser admin |
+| `fly launch` leaves `auto_stop_machines = 'stop'` or 2 Machines running | Unknown unknowns / Pre-mortem | H | M | **Closed (F-02):** settings committed in `fly.toml`, deploys use `--ha=false`, and one Machine is confirmed |
 | Fly Managed Postgres pricing cliff (`$4` sleeping -> `$38+/mo` always-on) or risky legacy unmanaged `fly postgres` | Devil's advocate / Pre-mortem | M | H | Do not use legacy `fly postgres`; use an external EU managed PostgreSQL in Frankfurt (see Database Plan by Stage) and place Fly app in `fra` |
-| `pgxpool` stale TCP connections severed by proxy cause random `unexpected EOF` errors | Unknown unknowns | M | M | Configure `pgxpool` with `MaxConnIdleTime = 45s`, `MaxConnLifetime = 10m`, and `HealthCheckPeriod = 30s` |
-| No one-command `fly rollback` and irreversible SQL migrations | Devil's advocate / Pre-mortem | M | H | Document and rehearse `fly releases` + `fly deploy --image <ref>` in README/runbook; write additive, backward-compatible SQL migrations |
+| `pgxpool` stale TCP connections severed by proxy cause random `unexpected EOF` errors | Unknown unknowns | M | M | Mitigated (F-02): `pgxpool` uses `MaxConnIdleTime = 45s`, `MaxConnLifetime = 10m`, and `HealthCheckPeriod = 30s` |
+| No one-command `fly rollback` and irreversible SQL migrations | Devil's advocate / Pre-mortem | M | H | Mitigated (F-02): rollback documented in `docs/runbook.md` and rehearsed; migrations must work with the previous binary |
 | Deploying the single Machine causes a short outage | Architecture review 2026-12-22 | H | M | Lamp retries, client reconnect with full queue, and no deploys during service hours; move `EventBroker` to `LISTEN/NOTIFY` before running 2+ Machines |
 | `fly mcp` beta instability breaks agent tooling | Research finding / Unknown unknowns | M | L | Standardize agent and CI operations on GA `flyctl` CLI and `superfly/flyctl-actions` |
 | Dedicated IPv4 surcharge (`$2/mo`) if adding non-HTTP ports (e.g., MQTT 8883) later | Unknown unknowns | L | L | Keep v1 hardware on HTTPS POST over port 443 (free shared IPv4); budget `$2/mo` or migrate container to Hetzner VPS if introducing MQTT |
 
 ## Getting Started
 
-1. **Install and authenticate `flyctl`:**
-   ```bash
-   brew install flyctl
-   fly auth login
-   ```
-2. **Initialize the Fly app in EU Frankfurt (`fra`) without deploying yet** (co-located with an EU Frankfurt external PostgreSQL instance, avoiding legacy `fly postgres`):
-   ```bash
-   fly launch --no-deploy --name faro --region fra
-   ```
-3. **Configure `fly.toml` for single always-on Go Machine + SSE health check:** ensure `primary_region = "fra"`, `internal_port = 8080`, `auto_stop_machines = "off"`, `auto_start_machines = true`, `min_machines_running = 1`, and an HTTP health check at `/healthz` (`grace_period = "10s"`).
-4. **Provision an external EU managed PostgreSQL database (Frankfurt), bootstrap the three roles, run `faro migrate` from outside the app, and set the runtime secret (the `app_user` DSN only):**
-   ```bash
-   fly secrets set --app faro DATABASE_URL="postgres://..."
-   ```
-5. **Deploy the single-binary Go + embedded SPA container and verify live logs:**
-   ```bash
-   fly deploy --app faro --ha=false
-   fly status --app faro
-   fly logs --app faro --no-tail
-   ```
+The service is live. Setup, deploy, rollback, and recovery steps are in `docs/runbook.md`.
 
 ## Out of Scope
 

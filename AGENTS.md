@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Faro (`github.com/parszykm/faro`) is a multi-tenant table-call web app using a single-binary Go (`go 1.27.5`) backend, PostgreSQL 17 with fail-closed Row Level Security (RLS), and an embedded React + TypeScript frontend (`web/`, planned). `F-01` delivered the tenant-isolation boundary (`internal/db`, `migrations/`), the test harness (`internal/dbtest`), the `bin/faro` binary and CI.
+Faro (`github.com/parszykm/faro`) is a multi-tenant table-call web app using a single-binary Go (`go 1.27.5`) backend, PostgreSQL 17 with fail-closed Row Level Security (RLS), and an embedded React + TypeScript frontend (`web/`, planned). `F-01` delivered the tenant-isolation boundary (`internal/db`, `migrations/`), the test harness (`internal/dbtest`), the `bin/faro` binary and CI. `F-02` put it live on Fly.io with Neon Postgres.
 
 ## Critical Rules
 
@@ -13,6 +13,9 @@ Faro (`github.com/parszykm/faro`) is a multi-tenant table-call web app using a s
 - Cross-venue lookups go only through `SECURITY DEFINER` functions in `app_sys`, owned by `app_definer`, with `SET search_path = pg_catalog, pg_temp`, schema-qualified objects and `EXECUTE` for `app_user` only (template: `@internal/dbtest/testdata/fixture.sql`).
 - Route simulated lamp clicks through the exact external `POST /api/v1/device/call` contract planned for `ESP32-C3-MINI-1` lamps; reject unpaired lamps before queue mutation (`@context/foundation/prd.md`).
 - Set `auto_stop_machines = "off"` on Fly.io and send SSE heartbeats every 15–20 s to prevent 60 s idle drops (`@context/foundation/infrastructure.md`).
+- Every push to `main` migrates Neon and deploys to production. Migrations are not rolled back, so each must work with the previous binary (expand/contract).
+- Never log headers, query strings, raw paths, or client IPs; log the route pattern (`@internal/httpapi/middleware.go`).
+- Never point a Fly check or frequent monitor at `/readyz`, and add no periodic background queries: Neon Free must be able to suspend. Fly checks `/healthz`, which never touches the database.
 
 ## Commands & Verification
 
@@ -24,20 +27,27 @@ Local Postgres runs via `@docker-compose.yml` on `127.0.0.1:54329`; `@Makefile` 
 - `make test-short` — Unit tests only, no database.
 - `make lint` — `gofmt -l` must be empty, then `go vet ./...`.
 - `make build` — Build `bin/faro` (`serve` default, needs `DATABASE_URL`; `migrate` needs `MIGRATION_DATABASE_URL`).
+- `make test-managed` — managed-Postgres path (`cmd/dbsetup`, migrations, isolation) against a throwaway container with a non-superuser admin.
+- `make verify-managed` — the same checks against Neon; needs `MANAGED_ADMIN_URL`, `MANAGED_MIGRATION_URL`, `MANAGED_DATABASE_URL`.
+- `make image` — build the runtime container image (`VERSION`, `IMAGE_TAG`).
 - `make vuln` — Scan reachable Go dependencies with govulncheck.
-- CI: `@.github/workflows/ci.yml` runs `make lint` + `make test` against a `postgres:17` service on pushes to `main` and pull requests.
+- CI: `@.github/workflows/ci.yml` runs `make lint`, `make test`, `make test-managed` and `make image` on pushes to `main` and pull requests, then migrates and deploys from `main`.
 
 ## Project Structure & Canonical Docs
 
 - `@go.mod` — Go module manifest (`github.com/parszykm/faro`, Go `1.27.5`; CI reads the version from here).
 - `cmd/server/` — `bin/faro` entrypoint (`serve`, `migrate`), env config, graceful shutdown.
+- `cmd/dbsetup/` — Managed-Postgres role, password and database setup; not part of the runtime image.
+- `internal/httpapi/` — Router, `/healthz`, `/readyz`, request logging and panic recovery.
+- `internal/sseprobe/` — Temporary live-connection probe, enabled by `SSE_PROBE_TOKEN`; S-03 removes it.
 - `internal/db/` — `VenueID`, pool, `WithVenue`/`WithoutVenue`, `Migrate`; isolation, catalog and migration tests.
 - `internal/dbtest/` — Fresh migrated test database per test (`dbtest.New`), `CatalogViolations` drift guard, test-only fixture.
 - `migrations/` — Embedded goose SQL migrations plus `bootstrap/roles.sql` (cluster role bootstrap, outside goose).
+- `@docs/runbook.md` — Setup, deploy, rollback, password rotation, logs, and failed-step recovery.
 - `@context/foundation/prd.md` — Product scope, `US-01`, `FR-001`–`FR-011`, NFRs, and non-goals.
 - `@context/foundation/tech-stack.md` — Starter (`go`), host (`fly`), and CI (`github-actions`) decisions.
 - `@context/foundation/architecture.md` — Target layout (`cmd/server/`, `internal/`, `web/`, `migrations/`), RLS pattern, SSE, and `EventBroker`.
-- `@context/foundation/infrastructure.md` — Fly.io operations, rollback steps, and risk register.
+- `@context/foundation/infrastructure.md` — Platform choice, operational decisions, and risk register.
 - `@context/foundation/design.md` — Warm Lighthouse tokens, FIFO bar layout, and dark/light theme defaults.
 - `@context/foundation/roadmap.md` — Active milestone `M-1` (`F-01`–`F-02`, `S-01`–`S-05`) and `/10x-plan` change IDs.
 - `context/changes/<change-id>/` — Per-change research, plans, and reviews created via `/10x-new`.
