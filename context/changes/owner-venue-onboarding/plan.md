@@ -552,13 +552,13 @@ Bootstrap the React + TypeScript + Vite + Tailwind v4 SPA in `web/`, embed its b
 
 #### Automated
 
-- [x] 4.1 Frontend type-check, tests, and production bundle pass: `npm --prefix web run typecheck && npm --prefix web run test && npm --prefix web run build`
-- [x] 4.2 Go lint, full test suite (with `-race`), and single-binary build with embedded SPA pass: `make lint && make test && make build`
-- [x] 4.3 `git status` shows no untracked build artifacts under `internal/webui/dist/` (only tracked `.gitkeep`) and `go list ./...` lists no `node_modules` paths
-- [x] 4.4 Docker multi-stage build succeeds cleanly: `make image IMAGE_TAG=faro:s01-check`
+- [x] 4.1 Frontend type-check, tests, and production bundle pass: `npm --prefix web run typecheck && npm --prefix web run test && npm --prefix web run build` — a8d4fc3
+- [x] 4.2 Go lint, full test suite (with `-race`), and single-binary build with embedded SPA pass: `make lint && make test && make build` — a8d4fc3
+- [x] 4.3 `git status` shows no untracked build artifacts under `internal/webui/dist/` (only tracked `.gitkeep`) and `go list ./...` lists no `node_modules` paths — a8d4fc3
+- [x] 4.4 Docker multi-stage build succeeds cleanly: `make image IMAGE_TAG=faro:s01-check` — a8d4fc3
 
 #### Manual
 
-- [x] 4.5 Provision Owner A and Owner B via CLI, complete sign-in and venue creation (including identical venue name) in two isolated browser sessions against `bin/faro serve`, and confirm strict isolation across reloads
-- [x] 4.6 Verify unauthenticated `/app` redirects to `/login`, `/bar` defaults to Warm Dark with zero venue metadata, Dark/Light toggle persists, EN/PL switcher toggles copy, and desktop + tablet layouts look clean
-- [x] 4.7 Run `bin/faro owner reset-password` for an active owner and confirm immediate redirect to `/login` (`401`) on refresh
+- [x] 4.5 Provision Owner A and Owner B via CLI, complete sign-in and venue creation (including identical venue name) in two isolated browser sessions against `bin/faro serve`, and confirm strict isolation across reloads — a8d4fc3
+- [x] 4.6 Verify unauthenticated `/app` redirects to `/login`, `/bar` defaults to Warm Dark with zero venue metadata, Dark/Light toggle persists, EN/PL switcher toggles copy, and desktop + tablet layouts look clean — a8d4fc3
+- [x] 4.7 Run `bin/faro owner reset-password` for an active owner and confirm immediate redirect to `/login` (`401`) on refresh — a8d4fc3

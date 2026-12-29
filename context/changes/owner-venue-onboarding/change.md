@@ -1,7 +1,7 @@
 ---
 change_id: owner-venue-onboarding
 title: Owner sign-in and isolated venue onboarding
-status: implementing
+status: implemented
 created: 2026-12-22
 updated: 2026-12-30
 ---
