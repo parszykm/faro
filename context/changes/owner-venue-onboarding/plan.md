@@ -513,28 +513,28 @@ Bootstrap the React + TypeScript + Vite + Tailwind v4 SPA in `web/`, embed its b
 
 #### Automated
 
-- [x] 1.1 Migration applies cleanly twice (idempotent): `make migrate && make migrate`
-- [x] 1.2 Catalog drift guard stays clean with zero allowlist additions (`TestCatalog_Clean`) and migration round-trip passes (`TestMigrate_RoundTrip`): `make test TEST_FLAGS='-run "TestCatalog|TestMigrate"'`
-- [x] 1.3 Full isolation suite passes with race detector: `make test`
-- [x] 1.4 Formatting and vetting pass: `make lint`
-- [x] 1.5 Managed-Postgres path (non-superuser admin, bootstrap, migrations twice, managed suite) passes: `make test-managed`
+- [x] 1.1 Migration applies cleanly twice (idempotent): `make migrate && make migrate` — 771a983
+- [x] 1.2 Catalog drift guard stays clean with zero allowlist additions (`TestCatalog_Clean`) and migration round-trip passes (`TestMigrate_RoundTrip`): `make test TEST_FLAGS='-run "TestCatalog|TestMigrate"'` — 771a983
+- [x] 1.3 Full isolation suite passes with race detector: `make test` — 771a983
+- [x] 1.4 Formatting and vetting pass: `make lint` — 771a983
+- [x] 1.5 Managed-Postgres path (non-superuser admin, bootstrap, migrations twice, managed suite) passes: `make test-managed` — 771a983
 
 #### Manual
 
-- [x] 1.6 Inspect `\d+ public.owners`, `\d+ public.owner_sessions`, `\d+ public.venues`, and `\df+ app_sys.*` via `make db-psql` to confirm roles, constraints, and zero `PUBLIC`/`app_user` grants on auth tables and operator functions
+- [x] 1.6 Inspect `\d+ public.owners`, `\d+ public.owner_sessions`, `\d+ public.venues`, and `\df+ app_sys.*` via `make db-psql` to confirm roles, constraints, and zero `PUBLIC`/`app_user` grants on auth tables and operator functions — 771a983
 
 ### Phase 2: Domain Services (`internal/auth`, `internal/venue`) & Operator CLI
 
 #### Automated
 
-- [ ] 2.1 Unit tests pass without database: `make test-short`
-- [ ] 2.2 Full suite (unit + PostgreSQL integration + catalog + migration round-trip) passes with `-race`: `make test`
-- [ ] 2.3 Formatting, vetting, and vulnerability check pass: `make lint && make vuln`
-- [ ] 2.4 Binary builds and the operator CLI creates a fresh owner against the local dev DB (after `make db-up && make migrate`): `make build && ./bin/faro owner create --email "cli-check-$(date +%s)@faro.local" --generate`
+- [x] 2.1 Unit tests pass without database: `make test-short`
+- [x] 2.2 Full suite (unit + PostgreSQL integration + catalog + migration round-trip) passes with `-race`: `make test`
+- [x] 2.3 Formatting, vetting, and vulnerability check pass: `make lint && make vuln`
+- [x] 2.4 Binary builds and the operator CLI creates a fresh owner against the local dev DB (after `make db-up && make migrate`): `make build && ./bin/faro owner create --email "cli-check-$(date +%s)@faro.local" --generate`
 
 #### Manual
 
-- [ ] 2.5 Run `bin/faro owner create --email demo@faro.local` interactively to verify the hidden password prompt and mismatch handling, then run `bin/faro owner reset-password --email demo@faro.local --generate` and confirm the new password prints once
+- [x] 2.5 Run `bin/faro owner create --email demo@faro.local` interactively to verify the hidden password prompt and mismatch handling, then run `bin/faro owner reset-password --email demo@faro.local --generate` and confirm the new password prints once
 
 ### Phase 3: HTTP API Layer (`internal/httpapi`) & End-to-End API Isolation Tests
 
