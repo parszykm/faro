@@ -6,6 +6,9 @@ kill_timeout = "20s"
 [build]
   dockerfile = "Dockerfile"
 
+[env]
+  TRUST_FLY_HEADERS = "true"
+
 [deploy]
   strategy = "rolling"
 

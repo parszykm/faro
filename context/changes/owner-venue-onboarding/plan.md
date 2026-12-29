@@ -527,26 +527,26 @@ Bootstrap the React + TypeScript + Vite + Tailwind v4 SPA in `web/`, embed its b
 
 #### Automated
 
-- [x] 2.1 Unit tests pass without database: `make test-short`
-- [x] 2.2 Full suite (unit + PostgreSQL integration + catalog + migration round-trip) passes with `-race`: `make test`
-- [x] 2.3 Formatting, vetting, and vulnerability check pass: `make lint && make vuln`
-- [x] 2.4 Binary builds and the operator CLI creates a fresh owner against the local dev DB (after `make db-up && make migrate`): `make build && ./bin/faro owner create --email "cli-check-$(date +%s)@faro.local" --generate`
+- [x] 2.1 Unit tests pass without database: `make test-short` — 9327e92
+- [x] 2.2 Full suite (unit + PostgreSQL integration + catalog + migration round-trip) passes with `-race`: `make test` — 9327e92
+- [x] 2.3 Formatting, vetting, and vulnerability check pass: `make lint && make vuln` — 9327e92
+- [x] 2.4 Binary builds and the operator CLI creates a fresh owner against the local dev DB (after `make db-up && make migrate`): `make build && ./bin/faro owner create --email "cli-check-$(date +%s)@faro.local" --generate` — 9327e92
 
 #### Manual
 
-- [x] 2.5 Run `bin/faro owner create --email demo@faro.local` interactively to verify the hidden password prompt and mismatch handling, then run `bin/faro owner reset-password --email demo@faro.local --generate` and confirm the new password prints once
+- [x] 2.5 Run `bin/faro owner create --email demo@faro.local` interactively to verify the hidden password prompt and mismatch handling, then run `bin/faro owner reset-password --email demo@faro.local --generate` and confirm the new password prints once — 9327e92
 
 ### Phase 3: HTTP API Layer (`internal/httpapi`) & End-to-End API Isolation Tests
 
 #### Automated
 
-- [ ] 3.1 Unit tests pass without database: `make test-short`
-- [ ] 3.2 Full Go test suite (including end-to-end HTTP multi-tenant isolation tests) passes with `-race`: `make test`
-- [ ] 3.3 Linting and binary build pass: `make lint && make build`
+- [x] 3.1 Unit tests pass without database: `make test-short`
+- [x] 3.2 Full Go test suite (including end-to-end HTTP multi-tenant isolation tests) passes with `-race`: `make test`
+- [x] 3.3 Linting and binary build pass: `make lint && make build`
 
 #### Manual
 
-- [ ] 3.4 Start local dev server (`COOKIE_SECURE=false`), verify `/healthz` still returns `200`, sign in via `curl`, create a venue, confirm second `POST` returns `409`, and verify logout revokes the cookie
+- [x] 3.4 Start local dev server (`COOKIE_SECURE=false`), verify `/healthz` still returns `200`, sign in via `curl`, create a venue, confirm second `POST` returns `409`, and verify logout revokes the cookie
 
 ### Phase 4: Frontend SPA (`web/`), Warm Lighthouse UI & Build/CI/Docker Integration
 

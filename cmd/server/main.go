@@ -21,9 +21,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/parszykm/faro/internal/auth"
 	"github.com/parszykm/faro/internal/db"
 	"github.com/parszykm/faro/internal/httpapi"
 	"github.com/parszykm/faro/internal/sseprobe"
+	"github.com/parszykm/faro/internal/venue"
 )
 
 // version is stamped at build time via -ldflags "-X main.version=<sha>".
@@ -96,19 +98,40 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 		stopOnce.Do(func() { close(stopping) })
 	}
 
+	authSvc := auth.NewService(database)
+	venueSvc := venue.NewService(database)
+	loginLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{})
+	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
+		Auth:            authSvc,
+		Venues:          venueSvc,
+		Limiter:         loginLimiter,
+		Logger:          logger,
+		CookieSecure:    cfg.cookieSecure,
+		TrustFlyHeaders: cfg.trustFlyHeaders,
+		PublicOrigin:    cfg.publicOrigin,
+		SPA:             nil, // wired to webui.DistFS() in Phase 4
+	})
+
+	var probe *sseprobe.Probe
+	if cfg.probeToken != "" {
+		probe, err = sseprobe.New(cfg.probeToken, version, stopping)
+		if err != nil {
+			return err
+		}
+		logger.Warn("sse probe enabled")
+	}
+
 	routerCfg := httpapi.Config{
 		Pinger:   database,
 		Version:  version,
 		Logger:   logger,
 		Stopping: stopping,
-	}
-	if cfg.probeToken != "" {
-		probe, err := sseprobe.New(cfg.probeToken, version, stopping)
-		if err != nil {
-			return err
-		}
-		routerCfg.ExtraRoutes = probe.Register
-		logger.Warn("sse probe enabled")
+		ExtraRoutes: func(mux *http.ServeMux) {
+			ownerAPI.Register(mux)
+			if probe != nil {
+				probe.Register(mux)
+			}
+		},
 	}
 	handler := httpapi.NewRouter(routerCfg)
 

@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"net/url"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/parszykm/faro/internal/db"
 	"github.com/parszykm/faro/internal/sseprobe"
@@ -11,9 +14,12 @@ import (
 const defaultHTTPAddr = ":8080"
 
 type serveConfig struct {
-	databaseURL string // app_user DSN (subject to forced RLS)
-	httpAddr    string
-	probeToken  string // enables the temporary SSE probe; removed in S-03
+	databaseURL     string // app_user DSN (subject to forced RLS)
+	httpAddr        string
+	probeToken      string // enables the temporary SSE probe; removed in S-03
+	cookieSecure    bool   // Secure attribute on session cookies (default true)
+	trustFlyHeaders bool   // trust Fly-Client-IP for login rate limiting (default false)
+	publicOrigin    string // optional exact allowed Origin for CSRF checks
 }
 
 func loadServeConfig() (serveConfig, error) {
@@ -34,7 +40,56 @@ func loadServeConfig() (serveConfig, error) {
 			return serveConfig{}, fmt.Errorf("SSE_PROBE_TOKEN: %w", err)
 		}
 	}
-	return serveConfig{databaseURL: dsn, httpAddr: addr, probeToken: probeToken}, nil
+	cookieSecure, err := optionalBoolEnv("COOKIE_SECURE", true)
+	if err != nil {
+		return serveConfig{}, err
+	}
+	trustFlyHeaders, err := optionalBoolEnv("TRUST_FLY_HEADERS", false)
+	if err != nil {
+		return serveConfig{}, err
+	}
+	publicOrigin, err := optionalOriginEnv("PUBLIC_ORIGIN")
+	if err != nil {
+		return serveConfig{}, err
+	}
+	return serveConfig{
+		databaseURL:     dsn,
+		httpAddr:        addr,
+		probeToken:      probeToken,
+		cookieSecure:    cookieSecure,
+		trustFlyHeaders: trustFlyHeaders,
+		publicOrigin:    publicOrigin,
+	}, nil
+}
+
+func optionalBoolEnv(name string, defaultVal bool) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return defaultVal, nil
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("%s: invalid boolean value", name)
+	}
+	return v, nil
+}
+
+func optionalOriginEnv(name string) (string, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil ||
+		(u.Scheme != "http" && u.Scheme != "https") ||
+		u.Host == "" ||
+		u.User != nil ||
+		u.Path != "" ||
+		u.RawQuery != "" ||
+		u.Fragment != "" {
+		return "", fmt.Errorf("%s: must be a bare origin in the form scheme://host[:port]", name)
+	}
+	return u.Scheme + "://" + u.Host, nil
 }
 
 func loadMigrateConfig() (string, error) {
