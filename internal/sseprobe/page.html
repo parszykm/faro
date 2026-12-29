@@ -1,0 +1,245 @@
+<!doctype html>
+<!-- Temporary live-connection probe. S-03 (live-fifo-bar-queue) removes this package. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Faro SSE probe</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 860px; padding: 16px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  #status { border-radius: 8px; color: #fff; font-size: 24px; font-weight: 600; padding: 16px; background: #a33; }
+  #status.live { background: #17683a; }
+  #facts { margin: 12px 0; font-variant-numeric: tabular-nums; }
+  button { font: inherit; padding: 12px 16px; margin: 0 8px 8px 0; }
+  #log { border: 1px solid #8888; border-radius: 8px; font: 13px/1.5 ui-monospace, monospace; height: 50vh;
+         overflow: auto; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+</style>
+</head>
+<body>
+<h1>Faro SSE probe</h1>
+<div id="status">Connecting…</div>
+<div id="facts"></div>
+<button id="fail">Force 502 (20 s)</button>
+<button id="stall">Stall stream (120 s)</button>
+<button id="copy">Copy log</button>
+<div id="log"></div>
+<script>
+"use strict";
+// Reconnect rules from architecture.md §7.
+const CONNECT_TIMEOUT = 5000, WATCHDOG = 45000;
+const BACKOFF_MIN = 500, BACKOFF_MAX = 4000;
+const HEALTH_INTERVAL = 1000, HEALTH_TIMEOUT = 5000;
+const FAIL_SECONDS = 20, STALL_SECONDS = 120;
+const QUIET_TARGET = 10 * 60 * 1000;
+const TARGETS = { "forced-502": 10000, "sleep-wake": 10000, "deploy": 10000, "network": 10000, "stall": 60000 };
+
+const $ = (id) => document.getElementById(id);
+const seconds = (ms) => (ms / 1000).toFixed(2) + " s";
+const lines = [];
+
+function log(text) {
+  const line = new Date().toISOString() + "  " + text;
+  lines.push(line);
+  const box = $("log");
+  const row = document.createElement("div");
+  row.textContent = line;
+  box.append(row);
+  box.scrollTop = box.scrollHeight;
+}
+
+let source = null;         // current EventSource, or null while waiting to retry
+let live = false;          // the current source has delivered "state"
+let attempt = 0;           // failed attempts since the last live stream
+let retryTimer = 0, connectTimer = 0;
+let connectStarted = 0, liveSince = 0, lastEvent = 0, maxGap = 0, pings = 0, quietLogged = false;
+let processStarted = "";
+
+// What recovery is measured from. "at" is a device timestamp; when it is null,
+// the anchor is the moment /healthz started answering again.
+let anchor = null;
+let lostAt = 0, healthySince = 0, healthBusy = false, healthRound = 0;
+let hiddenAt = 0;
+
+function closeSource() {
+  clearTimeout(connectTimer);
+  clearTimeout(retryTimer);
+  if (source) source.close();
+  source = null;
+}
+
+function lost(reason) {
+  if (live) {
+    log(`LOST ${reason}; stream was open ${seconds(Date.now() - liveSince)}, ${pings} pings, longest gap ${seconds(maxGap)}`);
+    lostAt = Date.now();
+    healthySince = 0;
+    healthRound++;
+  } else {
+    log(`attempt failed: ${reason} after ${seconds(Date.now() - connectStarted)}`);
+  }
+  live = false;
+  if (!anchor) anchor = { name: "", at: null };
+  closeSource();
+}
+
+function retry(reason) {
+  lost(reason);
+  const base = Math.min(BACKOFF_MAX, BACKOFF_MIN * 2 ** attempt);
+  const delay = Math.min(BACKOFF_MAX, base * (1 + Math.random() * 0.3));
+  attempt++;
+  retryTimer = setTimeout(connect, delay);
+}
+
+function reconnectNow(reason) {
+  lost(reason);
+  attempt = 0;
+  connect();
+}
+
+function connect() {
+  closeSource();
+  connectStarted = Date.now();
+  const es = new EventSource("stream");
+  source = es;
+  // A proxy can hold the request while no Machine is healthy, without an error.
+  connectTimer = setTimeout(() => { if (source === es) retry("connect timeout"); }, CONNECT_TIMEOUT);
+  // Always replace the EventSource, also when it would retry by itself.
+  es.onerror = () => { if (source === es) retry("error"); };
+  es.addEventListener("state", (e) => { if (source === es) onState(JSON.parse(e.data)); });
+  es.addEventListener("ping", () => {
+    if (source !== es) return;
+    pings++;
+    touch();
+  });
+}
+
+function touch() {
+  const now = Date.now();
+  maxGap = Math.max(maxGap, now - lastEvent);
+  lastEvent = now;
+}
+
+function onState(state) {
+  clearTimeout(connectTimer);
+  const now = Date.now();
+  const restarted = processStarted !== "" && processStarted !== state.process_started;
+  processStarted = state.process_started;
+  live = true;
+  attempt = 0;
+  liveSince = lastEvent = now;
+  maxGap = pings = 0;
+  quietLogged = false;
+  log(`LIVE version ${state.version}, process started ${state.process_started}, first event after ${seconds(now - connectStarted)}`);
+  if (anchor) report(now, restarted);
+  anchor = null;
+  lostAt = 0;
+}
+
+function report(now, restarted) {
+  if (!lostAt) return; // first connection of this page
+  const name = anchor.name || (restarted ? "deploy" : "network");
+  // The stream can be back before the next health poll notices the server.
+  const from = anchor.at !== null ? anchor.at : (healthySince || now);
+  const took = Math.max(0, now - from);
+  const target = TARGETS[name];
+  const early = anchor.at === null && !healthySince ? ", back before a health poll saw the server" : "";
+  log(`RECOVERED case=${name} time=${seconds(took)} target=${seconds(target)} ${took <= target ? "PASS" : "FAIL"}` +
+      ` (offline ${seconds(now - lostAt)}${restarted ? ", new server process" : ""}${early})`);
+}
+
+// While disconnected, find out when the server answers again.
+async function pollHealth() {
+  if (live || !lostAt || healthBusy) return;
+  healthBusy = true;
+  const round = healthRound;
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), HEALTH_TIMEOUT);
+  let ok = false;
+  try {
+    ok = (await fetch("/healthz", { cache: "no-store", signal: abort.signal })).ok;
+  } catch { /* unreachable or timed out */ }
+  clearTimeout(timer);
+  healthBusy = false;
+  if (live || round !== healthRound) return;
+  if (ok && !healthySince) {
+    healthySince = Date.now();
+    log("healthz answers 200");
+  } else if (!ok) {
+    // The old process can answer once more before it goes away.
+    if (healthySince) log("healthz stopped answering");
+    healthySince = 0;
+  }
+}
+setInterval(pollHealth, HEALTH_INTERVAL);
+
+// Watchdog. Uses wall-clock time, so it also fires right after a frozen tab resumes.
+let lastTick = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  if (now - lastTick > 5000) log(`timers were frozen for ${seconds(now - lastTick)}`);
+  lastTick = now;
+  if (live && now - lastEvent > WATCHDOG) reconnectNow("watchdog");
+  if (live && !quietLogged && now - liveSince >= QUIET_TARGET) {
+    quietLogged = true;
+    log(`QUIET PERIOD case=quiet time=${seconds(now - liveSince)} PASS (${pings} pings, longest gap ${seconds(maxGap)})`);
+  }
+  $("status").textContent = live ? "Live" : "Reconnecting…";
+  $("status").className = live ? "live" : "";
+  $("facts").textContent = live
+    ? `Open for ${Math.floor((now - liveSince) / 1000)} s · ${pings} pings · last event ${Math.floor((now - lastEvent) / 1000)} s ago`
+    : `Attempt ${attempt + 1}`;
+}, 250);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    hiddenAt = Date.now();
+    log("page hidden");
+    return;
+  }
+  log(`page visible after ${hiddenAt ? seconds(Date.now() - hiddenAt) : "?"}`);
+  anchor = { name: "sleep-wake", at: Date.now() };
+  if (!lostAt) lostAt = Date.now();
+  reconnectNow("page visible");
+});
+
+window.addEventListener("online", () => {
+  log("browser online");
+  reconnectNow("browser online");
+});
+
+async function force(path, name, duration, atEnd) {
+  // Set first: the stream can break before the response arrives. Counting from
+  // the click makes the measured time slightly too long, never too short.
+  const mine = { name, at: Date.now() + (atEnd ? duration * 1000 : 0) };
+  anchor = mine;
+  log(`requesting ${path} for ${duration} s`);
+  try {
+    const res = await fetch(`${path}?seconds=${duration}`, { method: "POST" });
+    if (!res.ok) throw new Error("status " + res.status);
+    log(`${path} active until ${(await res.json()).until} (server time)`);
+  } catch (err) {
+    log(`${path} request failed: ${err.message}`);
+    if (anchor === mine) anchor = null;
+  }
+}
+$("fail").onclick = () => force("fail", "forced-502", FAIL_SECONDS, true);
+$("stall").onclick = () => force("stall", "stall", STALL_SECONDS, false);
+
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(lines.join("\n"));
+    $("copy").textContent = "Copied";
+  } catch {
+    getSelection().selectAllChildren($("log"));
+    $("copy").textContent = "Selected, copy by hand";
+  }
+  setTimeout(() => { $("copy").textContent = "Copy log"; }, 2000);
+};
+
+log(`browser ${navigator.userAgent}, touch points ${navigator.maxTouchPoints}, screen ${screen.width}x${screen.height}`);
+connect();
+</script>
+</body>
+</html>

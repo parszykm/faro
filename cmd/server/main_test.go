@@ -14,6 +14,7 @@ import (
 
 	"github.com/parszykm/faro/internal/db"
 	"github.com/parszykm/faro/internal/httpapi"
+	"github.com/parszykm/faro/internal/sseprobe"
 )
 
 func TestLoadConfig_ValidationAndRedaction(t *testing.T) {
@@ -64,6 +65,19 @@ func TestLoadConfig_ValidationAndRedaction(t *testing.T) {
 	})
 }
 
+func TestServe_RefusesShortProbeToken(t *testing.T) {
+	const short = "short-probe-token"
+	t.Setenv("DATABASE_URL", "postgres://app_user@127.0.0.1:1/faro?sslmode=disable")
+	t.Setenv("SSE_PROBE_TOKEN", short)
+	err := run(context.Background(), func() {}, []string{"serve"}, slog.New(slog.DiscardHandler))
+	if err == nil || !strings.Contains(err.Error(), "SSE_PROBE_TOKEN") {
+		t.Fatalf("error = %v, want error naming SSE_PROBE_TOKEN", err)
+	}
+	if strings.Contains(err.Error(), short) {
+		t.Fatalf("error leaked token: %v", err)
+	}
+}
+
 type noopPinger struct{}
 
 func (noopPinger) Ping(context.Context) error { return nil }
@@ -73,26 +87,18 @@ func TestServeHTTP_ShutdownWithOpenStream(t *testing.T) {
 	var stopOnce sync.Once
 	signalStopping := func() { stopOnce.Do(func() { close(stopping) }) }
 
-	streamOpen := make(chan struct{})
+	const token = "shutdown-test-token-0123456789-0123456789"
+	probe, err := sseprobe.New(token, "test-sha", stopping)
+	if err != nil {
+		t.Fatalf("sseprobe.New: %v", err)
+	}
 	logger := slog.New(slog.DiscardHandler)
 	handler := httpapi.NewRouter(httpapi.Config{
-		Pinger:   noopPinger{},
-		Version:  "test-sha",
-		Logger:   logger,
-		Stopping: stopping,
-		ExtraRoutes: func(mux *http.ServeMux) {
-			mux.HandleFunc("GET /stream", func(w http.ResponseWriter, r *http.Request) {
-				w.Header().Set("Content-Type", "text/event-stream")
-				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte("event: state\ndata: ok\n\n"))
-				_ = http.NewResponseController(w).Flush()
-				close(streamOpen)
-				select {
-				case <-stopping:
-				case <-r.Context().Done():
-				}
-			})
-		},
+		Pinger:      noopPinger{},
+		Version:     "test-sha",
+		Logger:      logger,
+		Stopping:    stopping,
+		ExtraRoutes: probe.Register,
 	})
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -108,9 +114,9 @@ func TestServeHTTP_ShutdownWithOpenStream(t *testing.T) {
 		done <- serveHTTP(ctx, cancel, ln, handler, logger, signalStopping)
 	}()
 
-	resp, err := http.Get("http://" + ln.Addr().String() + "/stream")
+	resp, err := http.Get("http://" + ln.Addr().String() + "/_probe/" + token + "/stream")
 	if err != nil {
-		t.Fatalf("GET /stream: %v", err)
+		t.Fatalf("GET stream: %v", err)
 	}
 	defer resp.Body.Close()
 
@@ -118,7 +124,6 @@ func TestServeHTTP_ShutdownWithOpenStream(t *testing.T) {
 	if !scanner.Scan() || scanner.Text() != "event: state" {
 		t.Fatalf("first line = %q (err=%v), want %q", scanner.Text(), scanner.Err(), "event: state")
 	}
-	<-streamOpen
 
 	start := time.Now()
 	cancel()

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
+Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. F-02 put it live on Fly.io with Neon Postgres; operating procedures are in `docs/runbook.md`. Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
 
 ## Commands
 
@@ -16,9 +16,21 @@ Local Postgres runs in Docker on `127.0.0.1:54329` (54322 belongs to an unrelate
 - `make test-short` — unit tests only, no database.
 - `make lint` — `gofmt -l` must be empty, then `go vet ./...`.
 - `make build` — build `bin/faro`. Run it with `DATABASE_URL` set (`bin/faro` or `bin/faro serve`; `HTTP_ADDR` defaults to `:8080`), or `bin/faro migrate` with `MIGRATION_DATABASE_URL`.
+- `make test-managed` — managed-Postgres path (`cmd/dbsetup`, migrations, isolation) against a throwaway container with a non-superuser admin.
+- `make verify-managed` — the same checks against Neon; needs `MANAGED_ADMIN_URL`, `MANAGED_MIGRATION_URL`, `MANAGED_DATABASE_URL`.
+- `make image` — build the runtime container image (`VERSION`, `IMAGE_TAG`).
 - `make vuln` — govulncheck.
 
-CI (`.github/workflows/ci.yml`) runs `make lint` and `make test` against a `postgres:17` service on every push to `main` and every pull request.
+CI (`.github/workflows/ci.yml`) runs `make lint`, `make test`, `make test-managed` and `make image` on every push to `main` and every pull request.
+
+## Production rules
+
+- **Every push to `main` migrates Neon and deploys to production**, docs-only changes included.
+- Migrations run before the new binary is live and are not rolled back, so each one must work with the previous binary (expand/contract).
+- `GET /healthz` returns the running version and never touches the database; Fly checks it. `GET /readyz` pings the database. Never point a frequent check at `/readyz`, and add no periodic background queries: Neon Free must be able to suspend.
+- Never log headers, query strings, raw paths or client IPs. Log the route pattern.
+- `ResponseWriter` wrappers must implement `Unwrap()`, and long-lived streams must end when `httpapi.Config.Stopping` closes.
+- Fly holds only the `app_user` DSN. The migrator DSN lives only in the GitHub `production` environment, and the admin DSN in neither.
 
 ## Tenant isolation rules
 

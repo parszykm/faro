@@ -442,7 +442,7 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 - [x] 1.1 Existing suite passes with the adaptive bootstrap — 7697e81
 - [x] 1.2 Managed bootstrap passes with a non-superuser admin — 7697e81
 - [x] 1.3 Lint passes, including the `managed` tag — 7697e81
-- [ ] 1.4 CI is green on the pull request with the managed step included
+- [x] 1.4 CI is green on the pull request with the managed step included — 3253f3f
 
 #### Manual
 
@@ -473,7 +473,7 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 - [x] 3.1 Image builds — 1b08908
 - [x] 3.2 Container runs as non-root and `/healthz` reports its version — 1b08908
 - [x] 3.3 `fly config validate` passes — 1b08908
-- [ ] 3.4 `main` workflow run is green, including migrate, deploy, and smoke check
+- [x] 3.4 `main` workflow run is green, including migrate, deploy, and smoke check — 4b0fa47
 - [x] 3.5 Exactly one Machine exists, in `fra` — 1b08908
 
 #### Manual
@@ -481,19 +481,19 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 - [x] 3.6 Fly secrets contain `DATABASE_URL` and no migrator or admin credential — 1b08908
 - [x] 3.7 `production` environment is limited to `main` and holds both secrets — 1b08908
 - [x] 3.8 Fly logs show JSON lines with no secrets — 1b08908
-- [ ] 3.9 Rollback rehearsed with the previous image, then `main` redeployed
-- [ ] 3.10 Neon suspends after 30 idle minutes while Fly reports the Machine healthy
+- [x] 3.9 Rollback rehearsed with the previous image, then `main` redeployed — 4b0fa47
+- [x] 3.10 Neon suspends after 30 idle minutes while Fly reports the Machine healthy — 4b0fa47
 
 ### Phase 4: SSE Probe and Tablet Verification
 
 #### Automated
 
-- [ ] 4.1 Probe routes return `404` without a token configured or with a wrong token
-- [ ] 4.2 A short token makes `serve` fail at start-up
-- [ ] 4.3 Stream sends `state` then pings, and ends within 1 s of shutdown
-- [ ] 4.4 `fail` returns `502` then recovers; `stall` affects only already open streams
-- [ ] 4.5 Probe token never appears in captured logs
-- [ ] 4.6 Full suite, lint, and image build pass
+- [x] 4.1 Probe routes return `404` without a token configured or with a wrong token
+- [x] 4.2 A short token makes `serve` fail at start-up
+- [x] 4.3 Stream sends `state` then pings, and ends within 1 s of shutdown
+- [x] 4.4 `fail` returns `502` then recovers; `stall` affects only already open streams
+- [x] 4.5 Probe token never appears in captured logs
+- [x] 4.6 Full suite, lint, and image build pass
 
 #### Manual
 
