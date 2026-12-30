@@ -42,7 +42,7 @@ Restaurant guests ready for service struggle to catch staff attention, while bar
 | ID | Change ID | Outcome (user can …) | Prerequisites | PRD refs | Status |
 |---|---|---|---|---|---|
 | F-01 | tenant-isolation-baseline | (foundation) Minimal runtime skeleton, tenant-scoped persistence boundary, and automated cross-tenant isolation test harness are in place | — | Access Control, NFR (venue isolation), Guardrail (isolation) | done |
-| F-02 | deploy-health-baseline | (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host, with the three-role model verified on the managed database and a live connection verified on a real tablet | F-01 | NFR (zero per-client deployment, browser support) | in-progress |
+| F-02 | deploy-health-baseline | (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host, with the three-role model verified on the managed database and a live connection verified on a real tablet | F-01 | NFR (zero per-client deployment, browser support) | done |
 | S-01 | owner-venue-onboarding | Restaurant owner can sign in and create their single isolated venue with verified zero visibility into other restaurants | F-01, F-02 | US-01, FR-001, FR-002, Access Control | done |
 | S-02 | lamp-pairing-setup | Restaurant owner can pair a lamp via an unguessable pairing link or code with table name and description, enforcing at most one venue per lamp | S-01 | US-01, FR-004, Guardrail (one lamp per venue) | proposed |
 | S-03 | live-fifo-bar-queue | Bar staff on a venue-scoped bar tablet session can see simulated lamp calls (via the external device contract, rejecting unpaired lamps) live in strict FIFO order with deduplication, elapsed time, and fixed-threshold escalation | S-02, F-02 | US-01, FR-007, FR-008, FR-009, Business Logic, Access Control, NFR (< 2 s live visibility, burst isolation) | proposed |
@@ -99,7 +99,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Also verify:** a minimal SSE stream on a real tablet survives a quiet period, a sleep/wake cycle, a deploy, and a forced `502`.
 - **Unknowns:** —
 - **Risk:** Sequenced before all user-facing slices because the managed database may reject the F-01 role model, and because unfamiliar deployment mechanics are the top blocker; proving the deploy, health check, and live-connection timeout behavior early prevents last-minute hosting surprises.
-- **Status:** in-progress
+- **Status:** done
 
 ## Slices
 
@@ -213,3 +213,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 
 - **F-01: (foundation) Minimal runtime skeleton, tenant-scoped persistence boundary, and automated cross-tenant isolation test harness are in place so every downstream vertical slice can enforce and prove zero cross-venue exposure from the start.** — Archived 2026-12-22 → `context/archive/2026-12-16-tenant-isolation-baseline/`. Lesson: —.
 - **S-01: Restaurant owner can sign in and create their single isolated venue with verified zero visibility into other restaurants.** — Archived 2026-12-30 → `context/archive/2026-12-22-owner-venue-onboarding/`. Lesson: —.
+- **F-02: (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host so real tablet browsers and external device calls can be verified continuously.** — Archived 2026-12-30 → `context/archive/2026-12-22-deploy-health-baseline/`. Lesson: —.
