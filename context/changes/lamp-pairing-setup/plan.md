@@ -436,13 +436,13 @@ A venue has tens of lamps, so the list needs no pagination. The unique index on 
 
 #### Automated
 
-- [x] 4.1 Type checking passes
-- [x] 4.2 Frontend tests cover parsing, sorting, error messages and the three link scenarios
-- [x] 4.3 Full build embeds the SPA
-- [x] 4.4 Full Go suite and linting pass
+- [x] 4.1 Type checking passes — 85b3130
+- [x] 4.2 Frontend tests cover parsing, sorting, error messages and the three link scenarios — 85b3130
+- [x] 4.3 Full build embeds the SPA — 85b3130
+- [x] 4.4 Full Go suite and linting pass — 85b3130
 
 #### Manual
 
-- [x] 4.5 New owner goes from a signed-out link to a paired lamp in the list
-- [x] 4.6 Second owner sees that the lamp belongs to another venue, with no details
-- [x] 4.7 Dialog and list work on phone and tablet, in EN and PL and in both themes
+- [x] 4.5 New owner goes from a signed-out link to a paired lamp in the list — 85b3130
+- [x] 4.6 Second owner sees that the lamp belongs to another venue, with no details — 85b3130
+- [x] 4.7 Dialog and list work on phone and tablet, in EN and PL and in both themes — 85b3130
