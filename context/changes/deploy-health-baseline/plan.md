@@ -497,8 +497,8 @@ Prove live-connection recovery on real devices through Fly's proxy, then record 
 
 #### Manual
 
-- [ ] 4.7 Live events arrive without buffering and a forced `502` passes through Fly's proxy
-- [ ] 4.8 All five cases meet their targets on iPadOS Safari
+- [x] 4.7 Live events arrive without buffering and a forced `502` passes through Fly's proxy — fc6fbc2
+- [x] 4.8 All five cases meet their targets on iPadOS Safari — fc6fbc2
 - [ ] 4.9 All five cases meet their targets on Android Chrome
-- [ ] 4.10 Probe token is unset and the live probe URL returns `404`
-- [ ] 4.11 Runbook rollback section matches the Phase 3 rehearsal
+- [x] 4.10 Probe token is unset and the live probe URL returns `404` — fc6fbc2
+- [x] 4.11 Runbook rollback section matches the Phase 3 rehearsal — fc6fbc2

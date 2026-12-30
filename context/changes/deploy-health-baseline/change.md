@@ -31,3 +31,9 @@ Input for `docs/runbook.md` (Phase 4).
 - The Neon console showed the primary compute `Idle` about 29 minutes after the last known query. From 15:30 to 16:00 the Fly Machine stayed `started` with its check passing, without a restart, and every `/healthz` sample returned `200`.
 - First `/readyz` after about 35 idle minutes: `200` in **4.74 s**, measured from a laptop. Warm calls took 0.15–0.17 s, so the wake-up cost about 4.6 s. This is a single sample.
 - That is close to the 5 s `/readyz` ping timeout, so a slower wake-up would return one `503`. Fly does not use `/readyz`, and the deploy smoke check runs after migration and start-up have already woken the database.
+
+### Tablet Verification (2026-12-29)
+
+- Tested live on `https://parszykm-faro.fly.dev` (`9d7b59e`) using **iPhone 12 (iOS 26.5.2, Safari 26.5.2)** as WebKit proxy for iPadOS Safari; all five cases passed (`tablet-verification.md`, `architecture.md` §7): quiet `600.06 s` (max gap `15.11 s`), sleep/wake `0.27 s`, deploy `0.00 s` after `/healthz` (`1.32 s` offline), forced `502` `2.03 s`, silent stall `44.79 s`.
+- **Android Chrome (`4.9`)** was not run (no Android device available) and is recorded in `tablet-verification.md`, `architecture.md` §7, and `roadmap.md` (`S-03`) as an explicit carry-forward for S-03 (alongside physical iPad hardware verification).
+- `SSE_PROBE_TOKEN` unset in Fly (`fly secrets list` shows only `DATABASE_URL`) and probe URL confirmed returning `404`.
