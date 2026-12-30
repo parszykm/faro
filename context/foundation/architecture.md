@@ -157,7 +157,7 @@ Lookups that run before a venue is known (owner login and session, bar session, 
   - requests a screen Wake Lock where available.
 - **Full state, no deltas:** State travels in a single event type, `queue`, always containing the full current active queue plus server time (for clock-skew-safe wait timers). It is sent on connect and after every change. Queues are short, so this costs little and removes lost-update and ordering bugs. The handler subscribes to the broker before reading the first snapshot, so no change falls in between.
 - **Heartbeat:** a named `ping` event every 15 s. An SSE comment (`: ping`) would keep the proxy connection open but is invisible to JavaScript, so the watchdog could not use it.
-- **Measured recovery (F-02):** pending post-merge tablet verification in `context/changes/deploy-health-baseline/tablet-verification.md` (replace with measured iPadOS Safari and Android Chrome results once recorded).
+- **Measured recovery (F-02, 2026-12-29):** verified through Fly Proxy on iPhone 12 (iOS 26.5.2 / Safari 26.5.2, WebKit proxy for iPadOS Safari): 10-min quiet period `600.06 s` (40 pings, max gap `15.11 s`, no buffering), sleep/wake `0.27 s` (after `130.22 s` sleep), real deploy `0.00 s` after `/healthz` (`1.32 s` total offline), forced `502` `2.03 s` (50 ms proxy passthrough), silent stall `44.79 s`. Android Chrome (and physical iPad hardware) verification is deferred to S-03 (`context/changes/deploy-health-baseline/tablet-verification.md`).
 - Dismiss and Undo actions use standard `POST` endpoints (`POST /api/v1/bar/calls/{id}/dismiss`, `POST /api/v1/bar/calls/{id}/undo`).
 
 ### Event Broker & Horizontal Scaling Seam

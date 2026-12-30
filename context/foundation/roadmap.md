@@ -139,7 +139,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Blockers:** —
 - **Unknowns:**
   - Confirm exact fixed wait-time duration that triggers color escalation in MVP (e.g., 3 or 5 minutes) — Owner: user. Block: no.
-- **Must verify:** the bar screen recovers by itself after a dropped connection, a `502`, and a tablet wake-up; many lamps behind one IP are not rate-limited.
+- **Must verify:** the bar screen recovers by itself after a dropped connection, a `502`, and a tablet wake-up on real Android Chrome (deferred from F-02 when no Android device was available) and physical iPadOS Safari hardware; many lamps behind one IP are not rate-limited.
 - **Clean-up:** remove the temporary F-02 probe: `internal/sseprobe`, `SSE_PROBE_TOKEN`, and its runbook section.
 - **Risk:** Main end-to-end product loop and highest technical-learning surface (live delivery under 2 s p95, atomic FIFO deduplication, burst protection, and bar-tablet access without owner credentials); verifying it end-to-end on the deployed host proves the product works.
 - **Status:** proposed
