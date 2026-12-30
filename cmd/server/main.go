@@ -6,6 +6,7 @@
 //	               SSE_PROBE_TOKEN enables the temporary SSE probe
 //	faro migrate   apply embedded migrations (needs MIGRATION_DATABASE_URL)
 //	faro owner     operator owner management (needs MIGRATION_DATABASE_URL)
+//	faro lamp      operator lamp registration (needs MIGRATION_DATABASE_URL)
 package main
 
 import (
@@ -66,8 +67,10 @@ func run(ctx context.Context, stop context.CancelFunc, args []string, logger *sl
 		return runMigrate(ctx, logger)
 	case "owner":
 		return runOwner(ctx, args[1:])
+	case "lamp":
+		return runLamp(ctx, args[1:])
 	default:
-		return fmt.Errorf("unknown command %q (usage: faro [serve|migrate|owner])", cmd)
+		return fmt.Errorf("unknown command %q (usage: faro [serve|migrate|owner|lamp])", cmd)
 	}
 }
 

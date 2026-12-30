@@ -400,26 +400,26 @@ A venue has tens of lamps, so the list needs no pagination. The unique index on 
 
 #### Automated
 
-- [x] 1.1 Migration applies to the dev database
-- [x] 1.2 Lamp isolation, catalog and round-trip tests pass
-- [x] 1.3 Managed-Postgres path passes
-- [x] 1.4 Linting passes
+- [x] 1.1 Migration applies to the dev database — d6e3dab
+- [x] 1.2 Lamp isolation, catalog and round-trip tests pass — d6e3dab
+- [x] 1.3 Managed-Postgres path passes — d6e3dab
+- [x] 1.4 Linting passes — d6e3dab
 
 #### Manual
 
-- [x] 1.5 Review confirms the only new SECURITY DEFINER functions and their returned columns
+- [x] 1.5 Review confirms the only new SECURITY DEFINER functions and their returned columns — d6e3dab
 
 ### Phase 2: Lamp Domain Package & Operator CLI
 
 #### Automated
 
-- [ ] 2.1 Unit tests cover code normalization, formatting, secret hashing, and name and description limits
-- [ ] 2.2 Service, registration and CLI integration tests pass, including rollback of a failed batch
-- [ ] 2.3 Linting passes
+- [x] 2.1 Unit tests cover code normalization, formatting, secret hashing, and name and description limits
+- [x] 2.2 Service, registration and CLI integration tests pass, including rollback of a failed batch
+- [x] 2.3 Linting passes
 
 #### Manual
 
-- [ ] 2.4 CLI prints three codes, links and secrets that are easy to copy
+- [x] 2.4 CLI prints three codes, links and secrets that are easy to copy
 
 ### Phase 3: Lamp API & Failed-Attempt Limit
 

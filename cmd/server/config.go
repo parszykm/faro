@@ -79,7 +79,12 @@ func optionalOriginEnv(name string) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
-	u, err := url.Parse(raw)
+	return validateOrigin(name, raw)
+}
+
+func validateOrigin(label, raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	u, err := url.Parse(trimmed)
 	if err != nil ||
 		(u.Scheme != "http" && u.Scheme != "https") ||
 		u.Host == "" ||
@@ -87,7 +92,7 @@ func optionalOriginEnv(name string) (string, error) {
 		u.Path != "" ||
 		u.RawQuery != "" ||
 		u.Fragment != "" {
-		return "", fmt.Errorf("%s: must be a bare origin in the form scheme://host[:port]", name)
+		return "", fmt.Errorf("%s: must be a bare origin in the form scheme://host[:port]", label)
 	}
 	return u.Scheme + "://" + u.Host, nil
 }
