@@ -162,7 +162,7 @@ Add code handling, pairing and listing in `internal/lamp`, and the command that 
 
 **Contract**:
 
-- `NormalizeName`: NFC-normalize, trim, collapse internal whitespace, require 1–40 code points, reject control characters. This makes `Stolik  5` equal to `Stolik 5`. Uses `golang.org/x/text/unicode/norm`, which becomes a direct dependency.
+- `NormalizeName`: NFC-normalize, trim, reject control characters (`unicode.IsControl`, checked before collapsing whitespace so `\t`, `\n`, and `\r` are rejected rather than collapsed), collapse internal spaces, require 1–40 code points. This makes `Stolik  5` equal to `Stolik 5`. Uses `golang.org/x/text/unicode/norm`, which becomes a direct dependency.
 - `NormalizeDescription`: the same steps, at most 200 code points; empty means none.
 - `Pair(ctx, venueID, code, name, description) (Lamp, error)` calls `pair_lamp` and, on success, reads the lamp in the same transaction. Errors: `ErrUnknownCode`, `ErrPairedElsewhere`, `ErrNameTaken` (matched by constraint name, not only SQLSTATE), and `*AlreadyPairedError` carrying the current name.
 - `List(ctx, venueID) ([]Lamp, error)` returns the venue's lamps ordered by `name, id`, and an empty slice when there are none.
@@ -218,7 +218,7 @@ Expose listing and pairing to signed-in owners with stable error codes and guess
 
 **Intent**: Add a single-key limiter on top of the existing `bucketLRU`, without changing `LoginLimiter`.
 
-**Contract**: `AttemptLimiter` with `Reserve(key) (allowed bool, retryAfter time.Duration)` and `Refund(key)`. A refund never exceeds the burst. Defaults: burst 10, one token per 30 seconds, 4096 entries, injectable clock.
+**Contract**: `AttemptLimiter` holds its own `sync.Mutex` around `bucketLRU` and exposes `Reserve(key) (allowed bool, retryAfter time.Duration)` and `Refund(key)`. `Refund(key)` performs a lookup-only check (`entries[key]`, no-op if evicted, never calling `getOrCreate`), refills the bucket up to `now`, and caps `tokens + 1` at the burst. Defaults: burst 10, one token per 30 seconds, 4096 entries, injectable clock.
 
 #### 2. Handlers and routes
 
@@ -230,7 +230,7 @@ Expose listing and pairing to signed-in owners with stable error codes and guess
 
 - `errorResponse` gains optional `code` and `lamp_name` fields, omitted when empty. Existing responses stay the same.
 - `OwnerAPIConfig` gains the required `Lamps` and `PairingLimiter`; a nil value panics at start-up, like the others.
-- `GET /api/v1/lamps` (session required) returns `200 {"lamps": [...]}`, with `[]` when empty.
+- `GET /api/v1/lamps` (session required) returns `200 {"lamps": [...]}`, with `[]` when empty, or `404` with `code: "venue_not_found"` when the owner has no venue yet (matching `GET /api/v1/venue` and `POST /api/v1/lamps/pair`).
 - `POST /api/v1/lamps/pair` (same origin and session required) takes `{"pairing_code", "name", "description"}` and returns `201` with the lamp.
 - A lamp is `{"id", "name", "description", "pairing_code", "paired_at"}`. The code is formatted `XXXX-XXXX` and `description` is `""` when absent.
 - The server accepts codes only. The UI extracts codes from links.
@@ -248,9 +248,9 @@ Expose listing and pairing to signed-in owners with stable error codes and guess
 
 #### 3. API tests
 
-**File**: `internal/httpapi/lamp_api_test.go`, `internal/auth/ratelimit_test.go`
+**File**: `internal/httpapi/lamp_api_test.go`, `internal/httpapi/owner_api_test.go`, `internal/httpapi/spa_test.go`, `internal/auth/ratelimit_test.go`
 
-**Intent**: Prove isolation and the limit over HTTP with two real owners, reusing `apiTestHarness`.
+**Intent**: Prove isolation and the limit over HTTP with two real owners, reusing `apiTestHarness`, and wire the new required `OwnerAPIConfig` fields into existing test harnesses (`owner_api_test.go`, `spa_test.go`).
 
 **Contract**: Tests cover:
 
@@ -302,12 +302,12 @@ Give the owner the lamp list, the pairing dialog and a link that survives sign-i
 
 - `/pair` sits inside `OwnerRoutes`. It reads the fragment and replaces the history entry with `/app`, carrying the code in React Router state. The code therefore leaves the address bar.
 - Redirects between `/app` and `/login`, including one caused by an expired session, preserve that state. Creating a venue preserves it too.
-- Closing the dialog, a successful pairing and signing out clear it, so the next user of the browser does not see it.
+- Closing the dialog, a successful pairing and signing out clear it, so the next user of the browser does not see it. Because `AuthProvider.logout()` sets `status = "unauthenticated"` before `handleSignOut` calls `navigate("/login")`, `AppPage` must clear or suppress forwarding `location.state` while signing out so `<Navigate to="/login" replace />` never leaks a pending code.
 - A link with a missing or malformed code opens the dialog with an explanation and an empty code field.
 
 #### 3. Lamp list and pairing dialog
 
-**File**: `web/src/lamps/LampsSection.tsx`, `web/src/lamps/PairLampDialog.tsx`, `web/src/pages/AppPage.tsx`, `web/src/i18n/messages.ts`, `web/src/test/setup.ts`
+**File**: `web/src/lamps/LampsSection.tsx`, `web/src/lamps/PairLampDialog.tsx`, `web/src/pages/AppPage.tsx`, `web/src/i18n/I18nProvider.tsx`, `web/src/i18n/messages.ts`, `web/src/test/setup.ts`, `web/src/App.test.tsx`
 
 **Intent**: Replace the "Lamp pairing is coming next" text with the working lamp list.
 
@@ -317,19 +317,20 @@ Give the owner the lamp list, the pairing dialog and a link that survives sign-i
 - Sorting is done in the browser with `Intl.Collator(locale, { numeric: true, sensitivity: "base" })`, with the lamp id as tiebreak. A newly paired lamp is highlighted, because it may land in the middle of the list.
 - The dialog uses the native `<dialog>` element for focus trapping and Escape. jsdom lacks `showModal`, so the test setup adds a small stub.
 - Fields: code or link, table name, optional description. A hint asks the owner to check the name, because it cannot be changed yet.
-- Every API `code` has its own EN and PL message, and `lamp_already_paired` names the table. The form keeps its values after an error.
+- Every API `code` has its own EN and PL message, and `lamp_already_paired` names the table (extend `useI18n().t` in `I18nProvider.tsx` with parameter interpolation). The form keeps its values after an error. Update existing S-01 console assertions and sequential `fetch` mocks in `App.test.tsx` for the new `GET /api/v1/lamps` call.
+- An HTTP `401` from `GET /api/v1/lamps` or `POST /api/v1/lamps/pair` calls `refresh()` (matching venue creation) so an expired session redirects to `/login` with any pending pairing code preserved.
 - `lamp_already_paired` also refreshes the list. This covers a pairing that succeeded while its response was lost.
 - Controls are at least 44 px high and use the existing colour tokens.
 
 #### 4. Documentation
 
-**File**: `CLAUDE.md`, `docs/runbook.md`, `context/foundation/architecture.md`, `context/foundation/design.md`
+**File**: `AGENTS.md`, `CLAUDE.md`, `docs/runbook.md`, `context/foundation/architecture.md`, `context/foundation/design.md`
 
 **Intent**: Record the command and the decisions made in this plan.
 
 **Contract**:
 
-- `CLAUDE.md`: project state, `faro lamp create`, and where the `app_migrator` DSN is used.
+- `AGENTS.md` and `CLAUDE.md`: project state, `internal/lamp/`, `faro lamp create`, and where the `app_migrator` DSN is used.
 - `docs/runbook.md`: how to create lamps, and that lost device secrets cannot be recovered.
 - `architecture.md`: code format, the failed-attempt limit, unique table names, and column-level grants.
 - `design.md` §4.2: natural ordering, the specific error cases, and that status and actions arrive in S-03 and S-05.
@@ -339,7 +340,7 @@ Give the owner the lamp list, the pairing dialog and a link that survives sign-i
 #### Automated Verification:
 
 - Type checking passes: `make web-typecheck`
-- Frontend tests cover link and code parsing, sorting, every error message, and the link opened signed in, signed out and without a venue: `make web-test`
+- Frontend tests cover link and code parsing, sorting, every error message, the link opened signed in, signed out and without a venue, signing out with a pending code (no leak to `/login`), and `401` session expiry during lamp requests: `make web-test`
 - Full build embeds the SPA: `make build`
 - Full Go suite and linting pass: `make test` and `make lint`
 
@@ -358,7 +359,7 @@ Give the owner the lamp list, the pairing dialog and a link that survives sign-i
 ### Unit Tests:
 
 - Code normalization: lower case, hyphens, spaces, `O`/`I`/`L`, wrong length, `U`
-- Names: 40 and 41 code points, Polish letters, composed and decomposed `ó`, repeated spaces, control characters
+- Names: 40 and 41 code points, Polish letters, composed and decomposed `ó`, repeated spaces, control characters (including `\t`, `\n`, `\r`)
 - Limiter: refill, refund cap, separate keys, parallel reservations
 
 ### Integration Tests:
@@ -399,14 +400,14 @@ A venue has tens of lamps, so the list needs no pagination. The unique index on 
 
 #### Automated
 
-- [ ] 1.1 Migration applies to the dev database
-- [ ] 1.2 Lamp isolation, catalog and round-trip tests pass
-- [ ] 1.3 Managed-Postgres path passes
-- [ ] 1.4 Linting passes
+- [x] 1.1 Migration applies to the dev database
+- [x] 1.2 Lamp isolation, catalog and round-trip tests pass
+- [x] 1.3 Managed-Postgres path passes
+- [x] 1.4 Linting passes
 
 #### Manual
 
-- [ ] 1.5 Review confirms the only new SECURITY DEFINER functions and their returned columns
+- [x] 1.5 Review confirms the only new SECURITY DEFINER functions and their returned columns
 
 ### Phase 2: Lamp Domain Package & Operator CLI
 
