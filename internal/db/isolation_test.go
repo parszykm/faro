@@ -16,6 +16,8 @@ import (
 const (
 	sqlstateInsufficientPrivilege = "42501" // RLS WITH CHECK failure, missing grant, SET ROLE denied
 	sqlstateInvalidTextRep        = "22P02" // malformed uuid in venue context
+	sqlstateUniqueViolation       = "23505" // duplicate unique key (e.g. one venue per owner)
+	sqlstateForeignKeyViolation   = "23503" // FK check failure (including deferred FK at commit)
 )
 
 // TestIsolation proves each tenant-isolation guarantee against two venues,
@@ -27,9 +29,11 @@ func TestIsolation(t *testing.T) {
 	ctx := context.Background()
 
 	a, b := db.NewVenueID(), db.NewVenueID()
+	ownerA := seedOwner(ctx, t, env, "owner-a@faro.test")
+	ownerB := seedOwner(ctx, t, env, "owner-b@faro.test")
 	aProbe, bProbe := uuid.NewString(), uuid.NewString()
-	seedVenue(ctx, t, env.App, a, "Venue A", aProbe, "probe-a")
-	seedVenue(ctx, t, env.App, b, "Venue B", bProbe, "probe-b")
+	seedVenue(ctx, t, env.App, a, ownerA, "Venue A", aProbe, "probe-a")
+	seedVenue(ctx, t, env.App, b, ownerB, "Venue B", bProbe, "probe-b")
 
 	bBefore := venueSnapshot(ctx, t, env, b)
 	aBefore := venueSnapshot(ctx, t, env, a)
@@ -108,8 +112,9 @@ func TestIsolation(t *testing.T) {
 	})
 
 	t.Run("create_venue_with_foreign_id_rejected", func(t *testing.T) {
+		foreignOwner := seedOwner(ctx, t, env, "foreign-venue@faro.test")
 		err := env.App.WithVenue(ctx, a, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, "INSERT INTO venues (id, name) VALUES ($1, 'Foreign')", db.NewVenueID())
+			_, err := tx.Exec(ctx, "INSERT INTO venues (id, owner_id, name) VALUES ($1, $2, 'Foreign')", db.NewVenueID(), foreignOwner)
 			return err
 		})
 		requireSQLState(t, err, sqlstateInsufficientPrivilege)
@@ -127,8 +132,9 @@ func TestIsolation(t *testing.T) {
 			requireRowsAffected(ctx, t, tx, 0, "DELETE FROM isolation_probe")
 			return nil
 		})
+		orphanOwner := seedOwner(ctx, t, env, "orphan-venue@faro.test")
 		err := env.App.WithoutVenue(ctx, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, "INSERT INTO venues (id, name) VALUES ($1, 'Orphan')", db.NewVenueID())
+			_, err := tx.Exec(ctx, "INSERT INTO venues (id, owner_id, name) VALUES ($1, $2, 'Orphan')", db.NewVenueID(), orphanOwner)
 			return err
 		})
 		requireSQLState(t, err, sqlstateInsufficientPrivilege)
@@ -239,14 +245,116 @@ func TestIsolation(t *testing.T) {
 		requireSQLState(t, err, sqlstateInsufficientPrivilege)
 		requireUnchanged(t)
 	})
+
+	t.Run("app_user_cannot_access_auth_tables_directly", func(t *testing.T) {
+		tokenHash := make([]byte, 32)
+		statements := []struct {
+			name string
+			sql  string
+			args []any
+		}{
+			{"select_owners", "SELECT id FROM public.owners", nil},
+			{"insert_owners", "INSERT INTO public.owners (id, email, password_hash) VALUES ($1, 'hack@faro.test', 'x')", []any{uuid.New()}},
+			{"update_owners", "UPDATE public.owners SET password_hash = 'x'", nil},
+			{"delete_owners", "DELETE FROM public.owners", nil},
+			{"select_owner_sessions", "SELECT id FROM public.owner_sessions", nil},
+			{"insert_owner_sessions", "INSERT INTO public.owner_sessions (id, owner_id, token_hash, expires_at, absolute_expires_at) VALUES ($1, $2, $3, now() + interval '1 day', now() + interval '7 days')", []any{uuid.New(), ownerA, tokenHash}},
+			{"update_owner_sessions", "UPDATE public.owner_sessions SET expires_at = now()", nil},
+			{"delete_owner_sessions", "DELETE FROM public.owner_sessions", nil},
+		}
+		for _, tc := range statements {
+			t.Run("with_venue_"+tc.name, func(t *testing.T) {
+				err := env.App.WithVenue(ctx, a, func(tx pgx.Tx) error {
+					_, err := tx.Exec(ctx, tc.sql, tc.args...)
+					return err
+				})
+				requireSQLState(t, err, sqlstateInsufficientPrivilege)
+			})
+			t.Run("without_venue_"+tc.name, func(t *testing.T) {
+				err := env.App.WithoutVenue(ctx, func(tx pgx.Tx) error {
+					_, err := tx.Exec(ctx, tc.sql, tc.args...)
+					return err
+				})
+				requireSQLState(t, err, sqlstateInsufficientPrivilege)
+			})
+		}
+	})
+
+	t.Run("app_user_cannot_call_operator_functions", func(t *testing.T) {
+		err := env.App.WithoutVenue(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "SELECT app_sys.create_owner($1, $2, $3)", uuid.New(), "evil@faro.test", "hash")
+			return err
+		})
+		requireSQLState(t, err, sqlstateInsufficientPrivilege)
+
+		err = env.App.WithoutVenue(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "SELECT app_sys.reset_owner_password($1, $2)", "owner-a@faro.test", "new-hash")
+			return err
+		})
+		requireSQLState(t, err, sqlstateInsufficientPrivilege)
+	})
+
+	t.Run("venues_enforces_one_venue_per_owner_and_allows_duplicate_names", func(t *testing.T) {
+		secondForA := db.NewVenueID()
+		err := env.App.WithVenue(ctx, secondForA, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "INSERT INTO public.venues (id, owner_id, name) VALUES ($1, $2, $3)", secondForA, ownerA, "Second Venue For A")
+			return err
+		})
+		requireSQLState(t, err, sqlstateUniqueViolation)
+
+		ownerC := seedOwner(ctx, t, env, "owner-c@faro.test")
+		venueC := db.NewVenueID()
+		withVenue(ctx, t, env.App, venueC, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "INSERT INTO public.venues (id, owner_id, name) VALUES ($1, $2, $3)", venueC, ownerC, "Venue A")
+			return err
+		})
+		requireUnchanged(t)
+	})
+
+	t.Run("deferred_owner_fk_still_enforced_at_commit", func(t *testing.T) {
+		ghostVenue := db.NewVenueID()
+		ghostOwner := uuid.New()
+		err := env.App.WithVenue(ctx, ghostVenue, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, "SET CONSTRAINTS public.venues_owner_id_fkey DEFERRED"); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, "INSERT INTO public.venues (id, owner_id, name) VALUES ($1, $2, 'Ghost Venue')", ghostVenue, ghostOwner)
+			return err
+		})
+		requireSQLState(t, err, sqlstateForeignKeyViolation)
+
+		var leftover int64
+		if err := env.Admin.QueryRow(ctx, "SELECT count(*) FROM public.venues WHERE id = $1", ghostVenue).Scan(&leftover); err != nil {
+			t.Fatalf("check ghost venue: %v", err)
+		}
+		if leftover != 0 {
+			t.Errorf("ghost venue persisted after failed deferred FK commit: count = %d, want 0", leftover)
+		}
+	})
 }
 
 var errForcedRollback = errors.New("forced rollback")
 
-func seedVenue(ctx context.Context, t *testing.T, d *db.DB, venue db.VenueID, name, probeID, label string) {
+func seedOwner(ctx context.Context, t *testing.T, env *dbtest.Env, email string) uuid.UUID {
+	t.Helper()
+	conn, err := pgx.Connect(ctx, env.MigratorDSN)
+	if err != nil {
+		t.Fatalf("connect as app_migrator to seed owner %s: %v", email, err)
+	}
+	defer conn.Close(context.Background())
+
+	ownerID := uuid.New()
+	var got uuid.UUID
+	if err := conn.QueryRow(ctx, "SELECT app_sys.create_owner($1, $2, $3)", ownerID, email, "$argon2id$test-placeholder").Scan(&got); err != nil {
+		t.Fatalf("seed owner %s: %v", email, err)
+	}
+	return got
+}
+
+func seedVenue(ctx context.Context, t *testing.T, d *db.DB, venue db.VenueID, ownerID uuid.UUID, name, probeID, label string) {
 	t.Helper()
 	withVenue(ctx, t, d, venue, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "INSERT INTO venues (id, name) VALUES ($1, $2)", venue, name); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO venues (id, owner_id, name) VALUES ($1, $2, $3)", venue, ownerID, name); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, "INSERT INTO isolation_probe (id, venue_id, label) VALUES ($1, $2, $3)", probeID, venue, label)

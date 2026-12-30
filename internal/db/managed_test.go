@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/parszykm/faro/internal/db"
@@ -97,10 +98,14 @@ func TestManaged_RLSIsolation(t *testing.T) {
 
 	venueA := db.NewVenueID()
 	venueB := db.NewVenueID()
+	probeOwner := uuid.New()
 	errRollback := errors.New("intentional rollback")
 
 	err = appDB.WithVenue(ctx, venueA, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "INSERT INTO public.venues (id, name) VALUES ($1, $2)", venueA, "Managed Isolation Probe"); err != nil {
+		if _, err := tx.Exec(ctx, "SET CONSTRAINTS public.venues_owner_id_fkey DEFERRED"); err != nil {
+			return fmt.Errorf("defer owner fk: %w", err)
+		}
+		if _, err := tx.Exec(ctx, "INSERT INTO public.venues (id, owner_id, name) VALUES ($1, $2, $3)", venueA, probeOwner, "Managed Isolation Probe"); err != nil {
 			return fmt.Errorf("insert as venue A: %w", err)
 		}
 

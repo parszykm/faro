@@ -1,0 +1,105 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/parszykm/faro/internal/auth"
+	"github.com/parszykm/faro/internal/venue"
+)
+
+// OwnerAPIConfig carries explicit dependencies for the owner auth, venue, and
+// SPA HTTP handlers.
+type OwnerAPIConfig struct {
+	Auth            *auth.Service
+	Venues          *venue.Service
+	Limiter         *auth.LoginLimiter
+	Logger          *slog.Logger
+	CookieSecure    bool
+	TrustFlyHeaders bool
+	PublicOrigin    string
+	SPA             fs.FS
+}
+
+// OwnerAPI registers the S-01 owner authentication, venue onboarding, JSON
+// /api/ 404 catch-all, and embedded SPA routes onto F-02's ServeMux.
+type OwnerAPI struct {
+	auth            *auth.Service
+	venues          *venue.Service
+	limiter         *auth.LoginLimiter
+	logger          *slog.Logger
+	cookieSecure    bool
+	trustFlyHeaders bool
+	publicOrigin    string
+	spa             fs.FS
+	requestTimeout  time.Duration
+	bodyTimeout     time.Duration
+}
+
+// NewOwnerAPI builds an OwnerAPI. Nil Auth, Venues, or Limiter panics at
+// start-up (programming error); a nil SPA is allowed and yields 503 for UI paths.
+func NewOwnerAPI(cfg OwnerAPIConfig) *OwnerAPI {
+	if cfg.Auth == nil {
+		panic("httpapi: OwnerAPIConfig.Auth is required")
+	}
+	if cfg.Venues == nil {
+		panic("httpapi: OwnerAPIConfig.Venues is required")
+	}
+	if cfg.Limiter == nil {
+		panic("httpapi: OwnerAPIConfig.Limiter is required")
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &OwnerAPI{
+		auth:            cfg.Auth,
+		venues:          cfg.Venues,
+		limiter:         cfg.Limiter,
+		logger:          logger,
+		cookieSecure:    cfg.CookieSecure,
+		trustFlyHeaders: cfg.TrustFlyHeaders,
+		publicOrigin:    cfg.PublicOrigin,
+		spa:             cfg.SPA,
+		requestTimeout:  defaultRequestTimeout,
+		bodyTimeout:     defaultBodyTimeout,
+	}
+}
+
+// Register mounts S-01 routes on mux inside F-02's loggingAndRecovery wrapper.
+// The /api/ and / catch-alls are method-less so they never conflict with F-02's
+// /healthz, /readyz, or temporary sseprobe routes.
+func (a *OwnerAPI) Register(mux *http.ServeMux) {
+	api := func(h http.Handler) http.Handler {
+		return withSecurityHeaders(withNoStore(a.withRequestLimits(h)))
+	}
+	mux.Handle("POST /api/v1/auth/login", api(a.requireSameOrigin(http.HandlerFunc(a.handleLogin))))
+	mux.Handle("POST /api/v1/auth/logout", api(a.requireSameOrigin(http.HandlerFunc(a.handleLogout))))
+	mux.Handle("GET /api/v1/auth/me", api(a.requireOwnerSession(http.HandlerFunc(a.handleMe))))
+	mux.Handle("GET /api/v1/venue", api(a.requireOwnerSession(http.HandlerFunc(a.handleGetVenue))))
+	mux.Handle("POST /api/v1/venue",
+		api(a.requireSameOrigin(a.requireOwnerSession(http.HandlerFunc(a.handleCreateVenue)))))
+
+	mux.Handle("/api/", withSecurityHeaders(withNoStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeError(w, http.StatusNotFound, "not found")
+	}))))
+	mux.Handle("/", withSecurityHeaders(newSPAHandler(a.spa)))
+}
+
+// writeInternalError logs err and answers 503 when the request ran out of time
+// or the client went away, or 500 otherwise.
+func (a *OwnerAPI) writeInternalError(w http.ResponseWriter, r *http.Request, msg string, err error) {
+	ctxErr := r.Context().Err()
+	if !errors.Is(ctxErr, context.Canceled) {
+		a.logger.Error(msg, "request_id", RequestID(r.Context()), "err", err)
+	}
+	if ctxErr != nil {
+		writeError(w, http.StatusServiceUnavailable, "service temporarily unavailable")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "internal server error")
+}

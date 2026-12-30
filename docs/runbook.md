@@ -11,7 +11,7 @@ How to set up, deploy, and recover the production service.
 | Credential | Stored in |
 | --- | --- |
 | Provider admin DSN | Password manager only. Never in GitHub or Fly |
-| `app_migrator` DSN | GitHub environment `production`, secret `MIGRATION_DATABASE_URL` |
+| `app_migrator` DSN | GitHub environment `production` secret `MIGRATION_DATABASE_URL`, and password manager for operator CLI (`faro owner`); never in Fly |
 | `app_user` DSN | Fly secret `DATABASE_URL` |
 | Fly deploy token | GitHub environment `production`, secret `FLY_API_TOKEN` |
 
@@ -130,6 +130,17 @@ The Fly deploy token expires on 2027-03-24. Replace it before then: create one w
    ```
 
 7. In GitHub, create the environment `production`, limited to `main`, with the secrets `MIGRATION_DATABASE_URL` and `FLY_API_TOKEN` and the variable `APP_URL`.
+
+## Manage owner accounts (operator CLI)
+
+Owner accounts are created manually by the operator (no public sign-up in MVP). Run from a trusted machine with `MIGRATION_DATABASE_URL` set to the `app_migrator` direct Neon DSN (`sslmode=verify-full`):
+
+```bash
+go run ./cmd/server owner create --email owner@restaurant.com --generate
+go run ./cmd/server owner reset-password --email owner@restaurant.com --generate
+```
+
+Omit `--generate` to enter a password interactively without echo. Resetting a password immediately revokes all active sessions for that owner.
 
 ## SSE probe (temporary, removed in S-03)
 

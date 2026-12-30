@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --f-canvas: #FAF8F5;
+  --f-surface: #FFFFFF;
+  --f-surface-elev: #FFFBF4;
+  --f-border: #E6E0D8;
+  --f-text: #1B1917;
+  --f-muted: #6B655D;
+  --f-amber: #C47612;
+  --f-amber-bg: rgba(196, 118, 18, 0.12);
+  --f-coral: #D13B30;
+  --f-coral-bg: #FEF2F1;
+  --f-coral-border: rgba(209, 59, 48, 0.45);
+  --f-sage: #2D8659;
+  --f-on-amber: #FFFFFF;
+}
+
+[data-theme="dark"] {
+  --f-canvas: #121110;
+  --f-surface: #1C1A18;
+  --f-surface-elev: #24201C;
+  --f-border: #2E2A26;
+  --f-text: #F5F2EC;
+  --f-muted: #A8A095;
+  --f-amber: #E59A3C;
+  --f-amber-bg: rgba(229, 154, 60, 0.14);
+  --f-coral: #F06458;
+  --f-coral-bg: rgba(232, 86, 74, 0.16);
+  --f-coral-border: rgba(240, 100, 88, 0.65);
+  --f-sage: #4CAF7D;
+  --f-on-amber: #121110;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--f-canvas);
+    color: var(--f-text);
+    font-family:
+      Inter,
+      -apple-system,
+      BlinkMacSystemFont,
+      "SF Pro Text",
+      "Segoe UI",
+      Roboto,
+      sans-serif;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100%;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+}
+
+.tabular-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}

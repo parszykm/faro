@@ -5,6 +5,7 @@
 //	faro [serve]   run the HTTP server (needs DATABASE_URL; HTTP_ADDR defaults to :8080)
 //	               SSE_PROBE_TOKEN enables the temporary SSE probe
 //	faro migrate   apply embedded migrations (needs MIGRATION_DATABASE_URL)
+//	faro owner     operator owner management (needs MIGRATION_DATABASE_URL)
 package main
 
 import (
@@ -20,9 +21,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/parszykm/faro/internal/auth"
 	"github.com/parszykm/faro/internal/db"
 	"github.com/parszykm/faro/internal/httpapi"
 	"github.com/parszykm/faro/internal/sseprobe"
+	"github.com/parszykm/faro/internal/venue"
+	"github.com/parszykm/faro/internal/webui"
 )
 
 // version is stamped at build time via -ldflags "-X main.version=<sha>".
@@ -60,8 +64,10 @@ func run(ctx context.Context, stop context.CancelFunc, args []string, logger *sl
 		return runServe(ctx, stop, logger)
 	case "migrate":
 		return runMigrate(ctx, logger)
+	case "owner":
+		return runOwner(ctx, args[1:])
 	default:
-		return fmt.Errorf("unknown command %q (usage: faro [serve|migrate])", cmd)
+		return fmt.Errorf("unknown command %q (usage: faro [serve|migrate|owner])", cmd)
 	}
 }
 
@@ -93,19 +99,45 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 		stopOnce.Do(func() { close(stopping) })
 	}
 
+	spaFS, err := webui.DistFS()
+	if err != nil {
+		return fmt.Errorf("load embedded web assets: %w", err)
+	}
+
+	authSvc := auth.NewService(database)
+	venueSvc := venue.NewService(database)
+	loginLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{})
+	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
+		Auth:            authSvc,
+		Venues:          venueSvc,
+		Limiter:         loginLimiter,
+		Logger:          logger,
+		CookieSecure:    cfg.cookieSecure,
+		TrustFlyHeaders: cfg.trustFlyHeaders,
+		PublicOrigin:    cfg.publicOrigin,
+		SPA:             spaFS,
+	})
+
+	var probe *sseprobe.Probe
+	if cfg.probeToken != "" {
+		probe, err = sseprobe.New(cfg.probeToken, version, stopping)
+		if err != nil {
+			return err
+		}
+		logger.Warn("sse probe enabled")
+	}
+
 	routerCfg := httpapi.Config{
 		Pinger:   database,
 		Version:  version,
 		Logger:   logger,
 		Stopping: stopping,
-	}
-	if cfg.probeToken != "" {
-		probe, err := sseprobe.New(cfg.probeToken, version, stopping)
-		if err != nil {
-			return err
-		}
-		routerCfg.ExtraRoutes = probe.Register
-		logger.Warn("sse probe enabled")
+		ExtraRoutes: func(mux *http.ServeMux) {
+			ownerAPI.Register(mux)
+			if probe != nil {
+				probe.Register(mux)
+			}
+		},
 	}
 	handler := httpapi.NewRouter(routerCfg)
 
