@@ -79,11 +79,11 @@ Faro takes its visual identity from a warm lighthouse beacon: calm, uncluttered,
 - Unauthenticated requests to `/app` or `/bar` redirect cleanly to sign-in or bar-pairing instructions without leaking venue metadata.
 
 ### 4.2 Owner Console — Lamps Management (`S-02`, `S-05`)
-- **Header:** Faro mark, Venue name, section tabs (`Paired Lamps`, `Bar Tablet Access`, `Lamp Simulator`), Theme toggle, Sign out.
-- **Lamps List:** Clean list showing Table name, optional description, factory pairing code (monospace), live status badge (`Idle` / `Calling now`), and `Edit` / `Unpair` actions.
-- **Pair Lamp modal (`FR-004`):** Single input accepting either a pasted QR pairing URL or raw unguessable pairing code (no camera scanner in MVP), plus `Table Name` (required) and `Description` (optional). Clearly surfaces `409 Conflict` when a lamp is already bound to another venue.
-- **Edit Lamp modal (`FR-005`):** Strictly scoped to `Table Name` and `Description`.
-- **Unpair confirmation modal (`FR-006`):** Explicit confirmation naming the table and warning if an active call will be cleared immediately from the bar queue.
+- **Header:** Faro mark, Venue name, Theme/Language toggles, Sign out. Section tabs (`Paired Lamps`, `Bar Tablet Access`, `Lamp Simulator`) are introduced in `S-03` once those surfaces exist.
+- **Lamps List (`S-02` + `S-03`/`S-05`):** Clean list sorted in natural name order (`Bar`, `Stolik 2`, `Stolik 10`) showing Table name, optional description, and full factory pairing code (`XXXX-XXXX`, monospace), highlighting a newly paired lamp. Live status badges (`Idle` / `Calling now`) arrive in `S-03`, and `Edit` / `Unpair` actions arrive in `S-05`.
+- **Pair Lamp modal (`FR-004`):** Native `<dialog>` opened from the console or via `/pair#XXXX-XXXX` (preserving the code across sign-in and first-time venue onboarding). Single input accepting either a pasted pairing URL on any host or an 8-character Crockford base32 code (no camera scanner in MVP), plus `Table Name` (required, 1–40 chars, noting that names cannot be changed until `S-05`) and `Description` (optional, up to 200 chars). Surfaces specific EN/PL errors for invalid input, unknown code, lamp paired to another venue (`409`, leaking no details), lamp already paired in this venue (`409`, naming its current table and refreshing the list), duplicate table name (`409`), and rate-limited guessing (`429`).
+- **Edit Lamp modal (`FR-005`, `S-05`):** Strictly scoped to `Table Name` and `Description`.
+- **Unpair confirmation modal (`FR-006`, `S-05`):** Explicit confirmation naming the table and warning if an active call will be cleared immediately from the bar queue.
 
 ### 4.3 Owner Console — Bar Tablet Access (`S-03` Access Control)
 - Dedicated view to generate a one-time bar-tablet pairing link/code (`Copy Link` + `Generate New Link`), allowing staff to open `/bar` without holding owner credentials.

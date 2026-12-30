@@ -11,7 +11,7 @@ How to set up, deploy, and recover the production service.
 | Credential | Stored in |
 | --- | --- |
 | Provider admin DSN | Password manager only. Never in GitHub or Fly |
-| `app_migrator` DSN | GitHub environment `production` secret `MIGRATION_DATABASE_URL`, and password manager for operator CLI (`faro owner`); never in Fly |
+| `app_migrator` DSN | GitHub environment `production` secret `MIGRATION_DATABASE_URL`, and password manager for operator CLI (`faro owner`, `faro lamp`); never in Fly |
 | `app_user` DSN | Fly secret `DATABASE_URL` |
 | Fly deploy token | GitHub environment `production`, secret `FLY_API_TOKEN` |
 
@@ -141,6 +141,18 @@ go run ./cmd/server owner reset-password --email owner@restaurant.com --generate
 ```
 
 Omit `--generate` to enter a password interactively without echo. Resetting a password immediately revokes all active sessions for that owner.
+
+## Register lamps (operator CLI)
+
+Unpaired lamps are registered by the operator from a trusted machine with `MIGRATION_DATABASE_URL` set to the `app_migrator` direct Neon DSN (`sslmode=verify-full`):
+
+```bash
+go run ./cmd/server lamp create --count 3 --base-url https://parszykm-faro.fly.dev
+```
+
+- `--count` defaults to `1` and accepts `1–100`; the entire batch commits or rolls back atomically.
+- `--base-url` falls back to `PUBLIC_ORIGIN`; if neither is set, codes and secrets are printed without pairing links.
+- Each lamp's `device_secret` is printed once after commit and only its SHA-256 hash is stored in PostgreSQL. **Lost device secrets cannot be recovered** — register a new lamp instead.
 
 ## SSE probe (temporary, removed in S-03)
 

@@ -9,15 +9,18 @@ import (
 	"time"
 
 	"github.com/parszykm/faro/internal/auth"
+	"github.com/parszykm/faro/internal/lamp"
 	"github.com/parszykm/faro/internal/venue"
 )
 
-// OwnerAPIConfig carries explicit dependencies for the owner auth, venue, and
-// SPA HTTP handlers.
+// OwnerAPIConfig carries explicit dependencies for the owner auth, venue, lamp,
+// and SPA HTTP handlers.
 type OwnerAPIConfig struct {
 	Auth            *auth.Service
 	Venues          *venue.Service
+	Lamps           *lamp.Service
 	Limiter         *auth.LoginLimiter
+	PairingLimiter  *auth.AttemptLimiter
 	Logger          *slog.Logger
 	CookieSecure    bool
 	TrustFlyHeaders bool
@@ -25,12 +28,14 @@ type OwnerAPIConfig struct {
 	SPA             fs.FS
 }
 
-// OwnerAPI registers the S-01 owner authentication, venue onboarding, JSON
-// /api/ 404 catch-all, and embedded SPA routes onto F-02's ServeMux.
+// OwnerAPI registers the owner authentication, venue onboarding, lamp pairing,
+// JSON /api/ 404 catch-all, and embedded SPA routes onto F-02's ServeMux.
 type OwnerAPI struct {
 	auth            *auth.Service
 	venues          *venue.Service
+	lamps           *lamp.Service
 	limiter         *auth.LoginLimiter
+	pairingLimiter  *auth.AttemptLimiter
 	logger          *slog.Logger
 	cookieSecure    bool
 	trustFlyHeaders bool
@@ -40,8 +45,9 @@ type OwnerAPI struct {
 	bodyTimeout     time.Duration
 }
 
-// NewOwnerAPI builds an OwnerAPI. Nil Auth, Venues, or Limiter panics at
-// start-up (programming error); a nil SPA is allowed and yields 503 for UI paths.
+// NewOwnerAPI builds an OwnerAPI. Nil Auth, Venues, Lamps, Limiter, or
+// PairingLimiter panics at start-up (programming error); a nil SPA is allowed
+// and yields 503 for UI paths.
 func NewOwnerAPI(cfg OwnerAPIConfig) *OwnerAPI {
 	if cfg.Auth == nil {
 		panic("httpapi: OwnerAPIConfig.Auth is required")
@@ -49,8 +55,14 @@ func NewOwnerAPI(cfg OwnerAPIConfig) *OwnerAPI {
 	if cfg.Venues == nil {
 		panic("httpapi: OwnerAPIConfig.Venues is required")
 	}
+	if cfg.Lamps == nil {
+		panic("httpapi: OwnerAPIConfig.Lamps is required")
+	}
 	if cfg.Limiter == nil {
 		panic("httpapi: OwnerAPIConfig.Limiter is required")
+	}
+	if cfg.PairingLimiter == nil {
+		panic("httpapi: OwnerAPIConfig.PairingLimiter is required")
 	}
 	logger := cfg.Logger
 	if logger == nil {
@@ -59,7 +71,9 @@ func NewOwnerAPI(cfg OwnerAPIConfig) *OwnerAPI {
 	return &OwnerAPI{
 		auth:            cfg.Auth,
 		venues:          cfg.Venues,
+		lamps:           cfg.Lamps,
 		limiter:         cfg.Limiter,
+		pairingLimiter:  cfg.PairingLimiter,
 		logger:          logger,
 		cookieSecure:    cfg.CookieSecure,
 		trustFlyHeaders: cfg.TrustFlyHeaders,
@@ -83,6 +97,9 @@ func (a *OwnerAPI) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/venue", api(a.requireOwnerSession(http.HandlerFunc(a.handleGetVenue))))
 	mux.Handle("POST /api/v1/venue",
 		api(a.requireSameOrigin(a.requireOwnerSession(http.HandlerFunc(a.handleCreateVenue)))))
+	mux.Handle("GET /api/v1/lamps", api(a.requireOwnerSession(http.HandlerFunc(a.handleListLamps))))
+	mux.Handle("POST /api/v1/lamps/pair",
+		api(a.requireSameOrigin(a.requireOwnerSession(http.HandlerFunc(a.handlePairLamp)))))
 
 	mux.Handle("/api/", withSecurityHeaders(withNoStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. F-02 put it live on Fly.io with Neon Postgres; operating procedures are in `docs/runbook.md`. S-01 added owner sign-in, single isolated venue onboarding, the `faro owner` CLI and the embedded React SPA. Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
+Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. F-02 put it live on Fly.io with Neon Postgres; operating procedures are in `docs/runbook.md`. S-01 added owner sign-in, single isolated venue onboarding, the `faro owner` CLI and the embedded React SPA. S-02 added `internal/lamp/`, `faro lamp create`, the lamp list and pairing API with per-owner failed-attempt rate limiting, and the `/pair#CODE` SPA flow. Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
 
 ## Commands
 
@@ -16,7 +16,7 @@ Local Postgres runs in Docker on `127.0.0.1:54329` (54322 belongs to an unrelate
 - `make test-short` — unit tests only, no database.
 - `make lint` — `gofmt -l` over Go packages must be empty, then `go vet ./...` and `go vet -tags managed ./...`.
 - `make web-install` / `make web-typecheck` / `make web-test` / `make web-build` / `make web-dev` — frontend dependencies, TypeScript check, Vitest tests, bundle to `internal/webui/dist`, and Vite dev proxy (`:5173` → `:8080`).
-- `make build` / `make build-go` — build `bin/faro` (embedding `internal/webui/dist`). Run `bin/faro [serve]` with `DATABASE_URL` (optional `COOKIE_SECURE`, `TRUST_FLY_HEADERS`, `PUBLIC_ORIGIN`), or `bin/faro migrate` / `bin/faro owner create|reset-password` with `MIGRATION_DATABASE_URL`.
+- `make build` / `make build-go` — build `bin/faro` (embedding `internal/webui/dist`). Run `bin/faro [serve]` with `DATABASE_URL` (optional `COOKIE_SECURE`, `TRUST_FLY_HEADERS`, `PUBLIC_ORIGIN`), or `bin/faro migrate` / `bin/faro owner create|reset-password` / `bin/faro lamp create [--count N] [--base-url URL]` with `MIGRATION_DATABASE_URL`.
 - `make test-managed` — managed-Postgres path (`cmd/dbsetup`, migrations, isolation) against a throwaway container with a non-superuser admin.
 - `make verify-managed` — the same checks against Neon; needs `MANAGED_ADMIN_URL`, `MANAGED_MIGRATION_URL`, `MANAGED_DATABASE_URL`.
 - `make image` — build the runtime container image (`VERSION`, `IMAGE_TAG`).
@@ -37,7 +37,7 @@ CI (`.github/workflows/ci.yml`) runs the frontend type-check, tests and build, t
 - `GET /healthz` returns the running version and never touches the database; Fly checks it. `GET /readyz` pings the database. Never point a frequent check at `/readyz`, and add no periodic background queries: Neon Free must be able to suspend.
 - Never log headers, query strings, raw paths or client IPs. Log the route pattern.
 - `ResponseWriter` wrappers must implement `Unwrap()`, and long-lived streams must end when `httpapi.Config.Stopping` closes.
-- Fly holds only the `app_user` DSN. The `app_migrator` DSN lives in the GitHub `production` environment and (on a trusted operator machine) for `faro owner create|reset-password`, never in Fly; the admin DSN lives in neither.
+- Fly holds only the `app_user` DSN. The `app_migrator` DSN lives in the GitHub `production` environment and (on a trusted operator machine) for `faro owner create|reset-password` and `faro lamp create`, never in Fly; the admin DSN lives in neither.
 
 ## Tenant isolation rules
 

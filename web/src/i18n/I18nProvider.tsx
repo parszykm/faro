@@ -13,7 +13,7 @@ const STORAGE_KEY = "faro.locale";
 interface I18nContextValue {
   locale: Locale;
   setLocale: (next: Locale) => void;
-  t: (key: MessageKey) => string;
+  t: (key: MessageKey, params?: Record<string, string>) => string;
 }
 
 const I18nContext = createContext<I18nContextValue | null>(null);
@@ -45,7 +45,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
           // Ignore storage errors in restricted environments.
         }
       },
-      t: (key: MessageKey) => messages[locale][key],
+      t: (key: MessageKey, params?: Record<string, string>) => {
+        let text: string = messages[locale][key];
+        if (params) {
+          for (const [k, v] of Object.entries(params)) {
+            text = text.replaceAll(`{${k}}`, v);
+          }
+        }
+        return text;
+      },
     }),
     [locale],
   );

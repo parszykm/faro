@@ -14,6 +14,7 @@ export const messages = {
     "common.signOutError": "Could not sign you out. You are still signed in. Please try again.",
     "common.serverError": "Could not load your account. Check your connection and try again.",
     "common.retry": "Try again",
+    "common.cancel": "Cancel",
     "login.title": "Owner sign in",
     "login.subtitle": "Sign in to manage your restaurant venue.",
     "login.emailLabel": "Email",
@@ -40,10 +41,51 @@ export const messages = {
     "onboarding.errorGeneric": "Could not create your venue. Please try again.",
     "console.badge": "Owner Console",
     "console.statusIsolated": "Isolated venue active",
-    "console.readyTitle": "Your venue is ready",
-    "console.readyBody":
-      "Your restaurant workspace is isolated and active. Lamp pairing is coming next.",
     "console.signedInAs": "Signed in as",
+    "lamps.heading": "Paired lamps",
+    "lamps.pairButton": "Pair lamp",
+    "lamps.loading": "Loading lamps…",
+    "lamps.loadError": "Could not load your lamps. Check your connection and try again.",
+    "lamps.emptyTitle": "No lamps paired yet",
+    "lamps.emptyBody":
+      "Pair your first lamp using the pairing link or 8-character code from its label.",
+    "lamps.codeLabel": "Code",
+    "lamps.justPaired": "Just paired",
+    "pair.title": "Pair a lamp",
+    "pair.subtitle": "Assign a lamp to a table in your venue.",
+    "pair.codeLabel": "Pairing code or link",
+    "pair.codePlaceholder": "7K3M-Q9TX or https://…/pair#7K3M-Q9TX",
+    "pair.codeHint": "Enter the 8-character code or paste the full pairing link.",
+    "pair.nameLabel": "Table name",
+    "pair.namePlaceholder": "e.g. Table 5",
+    "pair.nameHint":
+      "1 to 40 characters. Check spelling carefully — table names cannot be changed yet.",
+    "pair.descriptionLabel": "Description (optional)",
+    "pair.descriptionPlaceholder": "e.g. By the window",
+    "pair.descriptionHint": "Up to 200 characters.",
+    "pair.submit": "Pair lamp",
+    "pair.submitting": "Pairing…",
+    "pair.errorInvalidLink":
+      "That pairing link is missing a valid code. Enter or paste the 8-character code below.",
+    "pair.errorInvalidCode":
+      "Enter a valid 8-character pairing code or a full pairing link.",
+    "pair.errorInvalidName":
+      "Table name must be 1 to 40 characters without control characters.",
+    "pair.errorInvalidDescription":
+      "Description must be at most 200 characters without control characters.",
+    "pair.errorVenueNotFound":
+      "Your venue could not be found. Refresh the page and try again.",
+    "pair.errorUnknownCode":
+      "Pairing code not recognized. Check the label or link and try again.",
+    "pair.errorPairedElsewhere":
+      "This lamp is already paired to another venue and cannot be claimed here.",
+    "pair.errorAlreadyPaired":
+      "This lamp is already paired in your venue as \"{name}\".",
+    "pair.errorNameTaken":
+      "You already have a lamp named like that. Choose a different table name.",
+    "pair.errorTooManyAttempts":
+      "Too many failed pairing attempts. Wait a moment and try again.",
+    "pair.errorGeneric": "Could not pair this lamp. Please try again.",
     "bar.badge": "Bar Screen",
     "bar.title": "Pair this bar tablet",
     "bar.subtitle":
@@ -66,6 +108,7 @@ export const messages = {
     "common.signOutError": "Nie udało się wylogować. Twoja sesja nadal trwa. Spróbuj ponownie.",
     "common.serverError": "Nie udało się wczytać konta. Sprawdź połączenie i spróbuj ponownie.",
     "common.retry": "Spróbuj ponownie",
+    "common.cancel": "Anuluj",
     "login.title": "Logowanie właściciela",
     "login.subtitle": "Zaloguj się, aby zarządzać swoim lokalem.",
     "login.emailLabel": "Email",
@@ -92,10 +135,51 @@ export const messages = {
     "onboarding.errorGeneric": "Nie udało się utworzyć lokalu. Spróbuj ponownie.",
     "console.badge": "Konsola właściciela",
     "console.statusIsolated": "Izolowany lokal aktywny",
-    "console.readyTitle": "Twój lokal jest gotowy",
-    "console.readyBody":
-      "Przestrzeń Twojej restauracji jest odizolowana i aktywna. Wkrótce pojawi się tu parowanie lamp.",
     "console.signedInAs": "Zalogowano jako",
+    "lamps.heading": "Sparowane lampy",
+    "lamps.pairButton": "Sparuj lampę",
+    "lamps.loading": "Wczytywanie lamp…",
+    "lamps.loadError": "Nie udało się wczytać listy lamp. Sprawdź połączenie i spróbuj ponownie.",
+    "lamps.emptyTitle": "Brak sparowanych lamp",
+    "lamps.emptyBody":
+      "Sparuj pierwszą lampę, korzystając z linku parowania lub 8-znakowego kodu z etykiety.",
+    "lamps.codeLabel": "Kod",
+    "lamps.justPaired": "Nowo sparowana",
+    "pair.title": "Sparuj lampę",
+    "pair.subtitle": "Przypisz lampę do stolika w swoim lokalu.",
+    "pair.codeLabel": "Kod parowania lub link",
+    "pair.codePlaceholder": "7K3M-Q9TX lub https://…/pair#7K3M-Q9TX",
+    "pair.codeHint": "Wpisz 8-znakowy kod albo wklej cały link parowania.",
+    "pair.nameLabel": "Nazwa stolika",
+    "pair.namePlaceholder": "np. Stolik 5",
+    "pair.nameHint":
+      "Od 1 do 40 znaków. Sprawdź pisownię — nazwy stolika nie można jeszcze zmienić.",
+    "pair.descriptionLabel": "Opis (opcjonalny)",
+    "pair.descriptionPlaceholder": "np. Przy oknie",
+    "pair.descriptionHint": "Maksymalnie 200 znaków.",
+    "pair.submit": "Sparuj lampę",
+    "pair.submitting": "Parowanie…",
+    "pair.errorInvalidLink":
+      "Ten link parowania nie zawiera poprawnego kodu. Wpisz lub wklej 8-znakowy kod poniżej.",
+    "pair.errorInvalidCode":
+      "Podaj poprawny 8-znakowy kod parowania lub pełny link parowania.",
+    "pair.errorInvalidName":
+      "Nazwa stolika musi mieć od 1 do 40 znaków bez znaków sterujących.",
+    "pair.errorInvalidDescription":
+      "Opis może mieć maksymalnie 200 znaków bez znaków sterujących.",
+    "pair.errorVenueNotFound":
+      "Nie znaleziono Twojego lokalu. Odśwież stronę i spróbuj ponownie.",
+    "pair.errorUnknownCode":
+      "Nie rozpoznano kodu parowania. Sprawdź etykietę lub link i spróbuj ponownie.",
+    "pair.errorPairedElsewhere":
+      "Ta lampa jest już sparowana z innym lokalem i nie można jej tu przypisać.",
+    "pair.errorAlreadyPaired":
+      "Ta lampa jest już sparowana w Twoim lokalu jako „{name}”.",
+    "pair.errorNameTaken":
+      "Masz już lampę o takiej nazwie stolika. Wybierz inną nazwę.",
+    "pair.errorTooManyAttempts":
+      "Zbyt wiele nieudanych prób parowania. Odczekaj chwilę i spróbuj ponownie.",
+    "pair.errorGeneric": "Nie udało się sparować lampy. Spróbuj ponownie.",
     "bar.badge": "Ekran barowy",
     "bar.title": "Sparuj ten tablet barowy",
     "bar.subtitle":

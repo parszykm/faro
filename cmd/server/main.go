@@ -6,6 +6,7 @@
 //	               SSE_PROBE_TOKEN enables the temporary SSE probe
 //	faro migrate   apply embedded migrations (needs MIGRATION_DATABASE_URL)
 //	faro owner     operator owner management (needs MIGRATION_DATABASE_URL)
+//	faro lamp      operator lamp registration (needs MIGRATION_DATABASE_URL)
 package main
 
 import (
@@ -24,6 +25,7 @@ import (
 	"github.com/parszykm/faro/internal/auth"
 	"github.com/parszykm/faro/internal/db"
 	"github.com/parszykm/faro/internal/httpapi"
+	"github.com/parszykm/faro/internal/lamp"
 	"github.com/parszykm/faro/internal/sseprobe"
 	"github.com/parszykm/faro/internal/venue"
 	"github.com/parszykm/faro/internal/webui"
@@ -66,8 +68,10 @@ func run(ctx context.Context, stop context.CancelFunc, args []string, logger *sl
 		return runMigrate(ctx, logger)
 	case "owner":
 		return runOwner(ctx, args[1:])
+	case "lamp":
+		return runLamp(ctx, args[1:])
 	default:
-		return fmt.Errorf("unknown command %q (usage: faro [serve|migrate|owner])", cmd)
+		return fmt.Errorf("unknown command %q (usage: faro [serve|migrate|owner|lamp])", cmd)
 	}
 }
 
@@ -106,11 +110,15 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 
 	authSvc := auth.NewService(database)
 	venueSvc := venue.NewService(database)
+	lampSvc := lamp.NewService(database)
 	loginLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{})
+	pairingLimiter := auth.NewAttemptLimiter(auth.AttemptLimiterConfig{})
 	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
 		Auth:            authSvc,
 		Venues:          venueSvc,
+		Lamps:           lampSvc,
 		Limiter:         loginLimiter,
+		PairingLimiter:  pairingLimiter,
 		Logger:          logger,
 		CookieSecure:    cfg.cookieSecure,
 		TrustFlyHeaders: cfg.trustFlyHeaders,

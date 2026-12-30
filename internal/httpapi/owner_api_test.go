@@ -21,6 +21,7 @@ import (
 	"github.com/parszykm/faro/internal/auth"
 	"github.com/parszykm/faro/internal/dbtest"
 	"github.com/parszykm/faro/internal/httpapi"
+	"github.com/parszykm/faro/internal/lamp"
 	"github.com/parszykm/faro/internal/venue"
 )
 
@@ -32,6 +33,15 @@ type apiTestHarness struct {
 }
 
 func newAPITestHarness(t *testing.T, limiterCfg auth.LoginLimiterConfig) *apiTestHarness {
+	return newAPITestHarnessWith(t, limiterCfg, auth.AttemptLimiterConfig{}, slog.New(slog.DiscardHandler))
+}
+
+func newAPITestHarnessWith(
+	t *testing.T,
+	limiterCfg auth.LoginLimiterConfig,
+	pairingLimiterCfg auth.AttemptLimiterConfig,
+	logger *slog.Logger,
+) *apiTestHarness {
 	t.Helper()
 	env := dbtest.New(t)
 	ctx := context.Background()
@@ -44,18 +54,22 @@ func newAPITestHarness(t *testing.T, limiterCfg auth.LoginLimiterConfig) *apiTes
 
 	authSvc := auth.NewService(env.App)
 	venueSvc := venue.NewService(env.App)
+	lampSvc := lamp.NewService(env.App)
 	limiter := auth.NewLoginLimiter(limiterCfg)
+	pairingLimiter := auth.NewAttemptLimiter(pairingLimiterCfg)
 	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
-		Auth:         authSvc,
-		Venues:       venueSvc,
-		Limiter:      limiter,
-		Logger:       slog.New(slog.DiscardHandler),
-		CookieSecure: false, // httptest server runs plain HTTP
+		Auth:           authSvc,
+		Venues:         venueSvc,
+		Lamps:          lampSvc,
+		Limiter:        limiter,
+		PairingLimiter: pairingLimiter,
+		Logger:         logger,
+		CookieSecure:   false, // httptest server runs plain HTTP
 	})
 	handler := httpapi.NewRouter(httpapi.Config{
 		Pinger:      env.App,
 		Version:     "test-sha",
-		Logger:      slog.New(slog.DiscardHandler),
+		Logger:      logger,
 		ExtraRoutes: ownerAPI.Register,
 	})
 	srv := httptest.NewServer(handler)

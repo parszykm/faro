@@ -35,29 +35,29 @@ Restaurant guests ready for service struggle to catch staff attention, while bar
 
 **S-03: Simulated lamp calls and live FIFO bar queue** — proves the entire domain rule (single-venue routing, deduplicated strict-FIFO ordering, fixed-threshold color escalation, rejection of unpaired lamps, and live delivery under 2 s p95) end-to-end through the external device contract planned for future physical lamps.
 
-> *North star* — the smallest end-to-end slice whose successful delivery proves the product's main idea works in practice, placed as early as its prerequisites allow because everything else only matters if this core loop holds.
+> _North star_ — the smallest end-to-end slice whose successful delivery proves the product's main idea works in practice, placed as early as its prerequisites allow because everything else only matters if this core loop holds.
 
 ## At a glance
 
-| ID | Change ID | Outcome (user can …) | Prerequisites | PRD refs | Status |
-|---|---|---|---|---|---|
-| F-01 | tenant-isolation-baseline | (foundation) Minimal runtime skeleton, tenant-scoped persistence boundary, and automated cross-tenant isolation test harness are in place | — | Access Control, NFR (venue isolation), Guardrail (isolation) | done |
-| F-02 | deploy-health-baseline | (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host, with the three-role model verified on the managed database and a live connection verified on a real tablet | F-01 | NFR (zero per-client deployment, browser support) | done |
-| S-01 | owner-venue-onboarding | Restaurant owner can sign in and create their single isolated venue with verified zero visibility into other restaurants | F-01, F-02 | US-01, FR-001, FR-002, Access Control | done |
-| S-02 | lamp-pairing-setup | Restaurant owner can pair a lamp via an unguessable pairing link or code with table name and description, enforcing at most one venue per lamp | S-01 | US-01, FR-004, Guardrail (one lamp per venue) | proposed |
-| S-03 | live-fifo-bar-queue | Bar staff on a venue-scoped bar tablet session can see simulated lamp calls (via the external device contract, rejecting unpaired lamps) live in strict FIFO order with deduplication, elapsed time, and fixed-threshold escalation | S-02, F-02 | US-01, FR-007, FR-008, FR-009, Business Logic, Access Control, NFR (< 2 s live visibility, burst isolation) | proposed |
-| S-04 | bar-call-dismiss-undo | Bar staff can mark a waiting lamp as handled to remove it from the active queue and recover from accidental taps via a brief Undo window that restores the original timestamp and FIFO position | S-03 | US-01, FR-010, Business Logic, NFR (no long-term history retention) | proposed |
-| S-05 | paired-lamp-management | Restaurant owner can edit a paired lamp's name and description or unpair it with confirmation, automatically clearing any active call for that lamp | S-03 | US-01, FR-005, FR-006 | proposed |
+| ID   | Change ID                 | Outcome (user can …)                                                                                                                                                                                                                 | Prerequisites | PRD refs                                                                                                    | Status   |
+| ---- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------------- | -------- |
+| F-01 | tenant-isolation-baseline | (foundation) Minimal runtime skeleton, tenant-scoped persistence boundary, and automated cross-tenant isolation test harness are in place                                                                                            | —             | Access Control, NFR (venue isolation), Guardrail (isolation)                                                | done     |
+| F-02 | deploy-health-baseline    | (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host, with the three-role model verified on the managed database and a live connection verified on a real tablet | F-01          | NFR (zero per-client deployment, browser support)                                                           | done     |
+| S-01 | owner-venue-onboarding    | Restaurant owner can sign in and create their single isolated venue with verified zero visibility into other restaurants                                                                                                             | F-01, F-02    | US-01, FR-001, FR-002, Access Control                                                                       | done     |
+| S-02 | lamp-pairing-setup        | Restaurant owner can pair a lamp via an unguessable pairing link or code with table name and description, enforcing at most one venue per lamp                                                                                       | S-01          | US-01, FR-004, Guardrail (one lamp per venue)                                                               | in-progress |
+| S-03 | live-fifo-bar-queue       | Bar staff on a venue-scoped bar tablet session can see simulated lamp calls (via the external device contract, rejecting unpaired lamps) live in strict FIFO order with deduplication, elapsed time, and fixed-threshold escalation  | S-02, F-02    | US-01, FR-007, FR-008, FR-009, Business Logic, Access Control, NFR (< 2 s live visibility, burst isolation) | proposed |
+| S-04 | bar-call-dismiss-undo     | Bar staff can mark a waiting lamp as handled to remove it from the active queue and recover from accidental taps via a brief Undo window that restores the original timestamp and FIFO position                                      | S-03          | US-01, FR-010, Business Logic, NFR (no long-term history retention)                                         | proposed |
+| S-05 | paired-lamp-management    | Restaurant owner can edit a paired lamp's name and description or unpair it with confirmation, automatically clearing any active call for that lamp                                                                                  | S-03          | US-01, FR-005, FR-006                                                                                       | proposed |
 
 ## Streams
 
 Navigation aid — groups items that share a Prerequisites chain. Canonical ordering still lives in the dependency graph below; this table is the proposed reading order across parallel tracks.
 
-| Stream | Theme | Chain | Note |
-|---|---|---|---|
-| A | Venue onboarding & live queue core | `F-01` → `F-02` → `S-01` → `S-02` → `S-03` → `S-04` | Main quality-first path anchored on strict tenant isolation and the core FIFO call-to-dismiss loop |
-| B | Hardware feasibility | ESP32 spike | Independent of the milestone and not required to close it; see Parallel Experiment |
-| C | Paired lamp lifecycle | `S-05` | Branches from Stream A at `S-03` and runs parallel with `S-04` once active queue state exists |
+| Stream | Theme                              | Chain                                               | Note                                                                                               |
+| ------ | ---------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| A      | Venue onboarding & live queue core | `F-01` → `F-02` → `S-01` → `S-02` → `S-03` → `S-04` | Main quality-first path anchored on strict tenant isolation and the core FIFO call-to-dismiss loop |
+| B      | Hardware feasibility               | ESP32 spike                                         | Independent of the milestone and not required to close it; see Parallel Experiment                 |
+| C      | Paired lamp lifecycle              | `S-05`                                              | Branches from Stream A at `S-03` and runs parallel with `S-04` once active queue state exists      |
 
 ## Baseline
 
@@ -127,7 +127,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Decided (2026-12-22):** a seed command generates test lamps and prints each pairing code and device secret once.
 - **Unknowns:** —
 - **Risk:** Enforcing unguessable pairing tokens and strict one-venue ownership here prevents lamp hijacking and establishes the device identity contract consumed by the call simulator.
-- **Status:** proposed
+- **Status:** in-progress
 
 ### S-03: Simulated lamp calls and live FIFO bar queue
 
@@ -181,15 +181,15 @@ Foundations below assume these are present and do NOT re-scaffold them.
 
 ## Backlog Handoff
 
-| Roadmap ID | Change ID | Suggested issue title | Ready for `/10x-plan` | Notes |
-|---|---|---|---|---|
-| F-01 | tenant-isolation-baseline | Establish multi-tenant isolation boundary and cross-tenant verification harness | yes | Run `/10x-plan tenant-isolation-baseline` |
-| F-02 | deploy-health-baseline | Set up minimal deployable build, health check, and structured logging | no | Waiting on `F-01` |
-| S-01 | owner-venue-onboarding | Owner sign-in and isolated single-venue creation | no | Waiting on `F-02` |
-| S-02 | lamp-pairing-setup | Pair lamps via unguessable code with table name/description and 1-venue enforcement | no | Waiting on `S-01` |
-| S-03 | live-fifo-bar-queue | Simulated device call contract, deduplicated strict-FIFO queue, and live bar tablet screen | no | North star; waiting on `S-02` |
-| S-04 | bar-call-dismiss-undo | Mark waiting lamp handled with brief Undo window restoring original FIFO position | no | Waiting on `S-03`; parallel with `S-05` |
-| S-05 | paired-lamp-management | Edit paired lamp name/description and unpair with confirmation clearing active calls | no | Waiting on `S-03`; parallel with `S-04` |
+| Roadmap ID | Change ID                 | Suggested issue title                                                                      | Ready for `/10x-plan` | Notes                                     |
+| ---------- | ------------------------- | ------------------------------------------------------------------------------------------ | --------------------- | ----------------------------------------- |
+| F-01       | tenant-isolation-baseline | Establish multi-tenant isolation boundary and cross-tenant verification harness            | yes                   | Run `/10x-plan tenant-isolation-baseline` |
+| F-02       | deploy-health-baseline    | Set up minimal deployable build, health check, and structured logging                      | no                    | Waiting on `F-01`                         |
+| S-01       | owner-venue-onboarding    | Owner sign-in and isolated single-venue creation                                           | no                    | Waiting on `F-02`                         |
+| S-02       | lamp-pairing-setup        | Pair lamps via unguessable code with table name/description and 1-venue enforcement        | no                    | Waiting on `S-01`                         |
+| S-03       | live-fifo-bar-queue       | Simulated device call contract, deduplicated strict-FIFO queue, and live bar tablet screen | no                    | North star; waiting on `S-02`             |
+| S-04       | bar-call-dismiss-undo     | Mark waiting lamp handled with brief Undo window restoring original FIFO position          | no                    | Waiting on `S-03`; parallel with `S-05`   |
+| S-05       | paired-lamp-management    | Edit paired lamp name/description and unpair with confirmation clearing active calls       | no                    | Waiting on `S-03`; parallel with `S-04`   |
 
 ## Open Roadmap Questions
 
