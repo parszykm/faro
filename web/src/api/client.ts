@@ -14,26 +14,63 @@ export interface SessionDTO {
   venue: VenueDTO | null;
 }
 
+export interface LampDTO {
+  id: string;
+  name: string;
+  description: string;
+  pairing_code: string;
+  paired_at: string;
+}
+
+interface ListLampsDTO {
+  lamps: LampDTO[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
+  readonly code?: string;
+  readonly lampName?: string;
 
-  constructor(status: number, message: string) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    lampName?: string,
+  ) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.code = code;
+    this.lampName = lampName;
   }
 }
 
-async function parseErrorMessage(resp: Response): Promise<string> {
+async function parseErrorDetail(
+  resp: Response,
+): Promise<{ message: string; code?: string; lampName?: string }> {
+  const fallback = resp.statusText || `HTTP ${resp.status}`;
   try {
-    const data = (await resp.json()) as { error?: unknown };
-    if (typeof data?.error === "string" && data.error.length > 0) {
-      return data.error;
-    }
+    const data = (await resp.json()) as {
+      error?: unknown;
+      code?: unknown;
+      lamp_name?: unknown;
+    };
+    const message =
+      typeof data?.error === "string" && data.error.length > 0
+        ? data.error
+        : fallback;
+    const code =
+      typeof data?.code === "string" && data.code.length > 0
+        ? data.code
+        : undefined;
+    const lampName =
+      typeof data?.lamp_name === "string" && data.lamp_name.length > 0
+        ? data.lamp_name
+        : undefined;
+    return { message, code, lampName };
   } catch {
-    // Fall back to HTTP status text.
+    return { message: fallback };
   }
-  return resp.statusText || `HTTP ${resp.status}`;
 }
 
 async function requestJSON<T>(
@@ -52,7 +89,8 @@ async function requestJSON<T>(
   });
 
   if (!resp.ok) {
-    throw new ApiError(resp.status, await parseErrorMessage(resp));
+    const detail = await parseErrorDetail(resp);
+    throw new ApiError(resp.status, detail.message, detail.code, detail.lampName);
   }
   if (resp.status === 204) {
     return undefined as T;
@@ -81,5 +119,27 @@ export function postCreateVenue(name: string): Promise<VenueDTO> {
   return requestJSON<VenueDTO>("/api/v1/venue", {
     method: "POST",
     body: JSON.stringify({ name }),
+  });
+}
+
+export async function fetchLamps(): Promise<LampDTO[]> {
+  const data = await requestJSON<ListLampsDTO>("/api/v1/lamps", {
+    method: "GET",
+  });
+  return data.lamps;
+}
+
+export function postPairLamp(
+  pairingCode: string,
+  name: string,
+  description: string,
+): Promise<LampDTO> {
+  return requestJSON<LampDTO>("/api/v1/lamps/pair", {
+    method: "POST",
+    body: JSON.stringify({
+      pairing_code: pairingCode,
+      name,
+      description,
+    }),
   });
 }

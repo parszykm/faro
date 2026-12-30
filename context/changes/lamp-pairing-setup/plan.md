@@ -425,24 +425,24 @@ A venue has tens of lamps, so the list needs no pagination. The unique index on 
 
 #### Automated
 
-- [x] 3.1 API, limiter and isolation tests pass with the race detector
-- [x] 3.2 Linting passes
+- [x] 3.1 API, limiter and isolation tests pass with the race detector — eec60a5
+- [x] 3.2 Linting passes — eec60a5
 
 #### Manual
 
-- [x] 3.3 Pairing through the running server returns 201, and repeating it returns 409 with the current table name
+- [x] 3.3 Pairing through the running server returns 201, and repeating it returns 409 with the current table name — eec60a5
 
 ### Phase 4: Lamps Screen, Pairing Link & Documentation
 
 #### Automated
 
-- [ ] 4.1 Type checking passes
-- [ ] 4.2 Frontend tests cover parsing, sorting, error messages and the three link scenarios
-- [ ] 4.3 Full build embeds the SPA
-- [ ] 4.4 Full Go suite and linting pass
+- [x] 4.1 Type checking passes
+- [x] 4.2 Frontend tests cover parsing, sorting, error messages and the three link scenarios
+- [x] 4.3 Full build embeds the SPA
+- [x] 4.4 Full Go suite and linting pass
 
 #### Manual
 
-- [ ] 4.5 New owner goes from a signed-out link to a paired lamp in the list
-- [ ] 4.6 Second owner sees that the lamp belongs to another venue, with no details
-- [ ] 4.7 Dialog and list work on phone and tablet, in EN and PL and in both themes
+- [x] 4.5 New owner goes from a signed-out link to a paired lamp in the list
+- [x] 4.6 Second owner sees that the lamp belongs to another venue, with no details
+- [x] 4.7 Dialog and list work on phone and tablet, in EN and PL and in both themes

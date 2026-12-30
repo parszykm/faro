@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Faro (`github.com/parszykm/faro`) is a multi-tenant table-call web app using a single-binary Go (`go 1.27.5`) backend, PostgreSQL 17 with fail-closed Row Level Security (RLS), and an embedded React + TypeScript frontend (`web/`, built into `internal/webui/dist`). `F-01` delivered the tenant-isolation boundary, `F-02` put it live on Fly.io with Neon Postgres, and `S-01` added owner auth, isolated single-venue onboarding, operator CLI, and the initial Warm Lighthouse SPA.
+Faro (`github.com/parszykm/faro`) is a multi-tenant table-call web app using a single-binary Go (`go 1.27.5`) backend, PostgreSQL 17 with fail-closed Row Level Security (RLS), and an embedded React + TypeScript frontend (`web/`, built into `internal/webui/dist`). `F-01` delivered the tenant-isolation boundary, `F-02` put it live on Fly.io with Neon Postgres, `S-01` added owner auth, isolated single-venue onboarding, operator CLI, and the initial Warm Lighthouse SPA, and `S-02` added lamp registration (`faro lamp create`), pairing via unguessable code or `/pair#CODE` link with one-venue enforcement, failed-attempt rate limiting, and the Owner Console lamp list.
 
 ## Critical Rules
 
@@ -27,7 +27,7 @@ Local Postgres runs via `@docker-compose.yml` on `127.0.0.1:54329`; `@Makefile` 
 - `make test-short` — Unit tests only, no database.
 - `make lint` — `gofmt -l` over Go packages must be empty, then `go vet ./...` and `go vet -tags managed ./...`.
 - `make web-install` / `make web-typecheck` / `make web-test` / `make web-build` / `make web-dev` — Frontend install, TypeScript check, Vitest tests, bundle to `internal/webui/dist`, and Vite dev server proxying `/api` + `/healthz` to `:8080`.
-- `make build` / `make build-go` — Build `bin/faro` (with or without rebuilding `web/`; `serve` needs `DATABASE_URL`, optional `COOKIE_SECURE`, `TRUST_FLY_HEADERS`, `PUBLIC_ORIGIN`; `migrate` and `owner create|reset-password` need `MIGRATION_DATABASE_URL`).
+- `make build` / `make build-go` — Build `bin/faro` (with or without rebuilding `web/`; `serve` needs `DATABASE_URL`, optional `COOKIE_SECURE`, `TRUST_FLY_HEADERS`, `PUBLIC_ORIGIN`; `migrate`, `owner create|reset-password`, and `lamp create` need `MIGRATION_DATABASE_URL`).
 - `make test-managed` — managed-Postgres path (`cmd/dbsetup`, migrations, isolation) against a throwaway container with a non-superuser admin.
 - `make verify-managed` — the same checks against Neon; needs `MANAGED_ADMIN_URL`, `MANAGED_MIGRATION_URL`, `MANAGED_DATABASE_URL`.
 - `make image` — build the runtime container image (`VERSION`, `IMAGE_TAG`).
@@ -37,11 +37,12 @@ Local Postgres runs via `@docker-compose.yml` on `127.0.0.1:54329`; `@Makefile` 
 ## Project Structure & Canonical Docs
 
 - `@go.mod` — Go module manifest (`github.com/parszykm/faro`, Go `1.27.5`; CI reads the version from here).
-- `cmd/server/` — `bin/faro` entrypoint (`serve`, `migrate`, `owner create|reset-password`), env config, graceful shutdown.
+- `cmd/server/` — `bin/faro` entrypoint (`serve`, `migrate`, `owner create|reset-password`, `lamp create`), env config, graceful shutdown.
 - `cmd/dbsetup/` — Managed-Postgres role, password and database setup; not part of the runtime image.
-- `internal/auth/` — Owner Argon2id password hashing, email normalization, bounded-LRU login rate limiter, revocable sliding-TTL sessions, and operator account provisioning.
+- `internal/auth/` — Owner Argon2id password hashing, email normalization, bounded-LRU login & pairing attempt rate limiters, revocable sliding-TTL sessions, and operator account provisioning.
 - `internal/venue/` — Tenant-scoped (`WithVenue`) single-venue creation and retrieval.
-- `internal/httpapi/` — Router, `/healthz`, `/readyz`, request logging, panic recovery, owner auth/venue API, CSRF/cookie security, and SPA fallback handler.
+- `internal/lamp/` — Crockford base32 pairing codes, device secret generation/hashing, tenant-scoped (`WithVenue`) lamp pairing/listing, and transactional operator lamp registration.
+- `internal/httpapi/` — Router, `/healthz`, `/readyz`, request logging, panic recovery, owner auth/venue/lamp API, CSRF/cookie security, and SPA fallback handler.
 - `internal/webui/` — `go:embed` bridge for the built SPA (`internal/webui/dist`).
 - `web/` — Vite + React 19 + TypeScript + Tailwind v4 SPA (sentinel `web/go.mod` excludes `web/node_modules` from Go tooling).
 - `internal/sseprobe/` — Temporary live-connection probe, enabled by `SSE_PROBE_TOKEN`; S-03 removes it.

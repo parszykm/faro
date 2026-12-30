@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate } from "react-router-dom";
+import { Link, Navigate, useLocation } from "react-router-dom";
 import { ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { BeaconMark } from "../components/BeaconMark";
@@ -9,13 +9,14 @@ import { useI18n } from "../i18n/I18nProvider";
 export function LoginPage() {
   const { status, login } = useAuth();
   const { t } = useI18n();
+  const location = useLocation();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (status === "authenticated") {
-    return <Navigate to="/app" replace />;
+    return <Navigate to="/app" replace state={location.state} />;
   }
 
   async function handleSubmit(e: FormEvent) {

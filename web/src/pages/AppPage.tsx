@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useRef, useState, type FormEvent } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, postCreateVenue } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
 import { TopBar } from "../components/TopBar";
 import { useI18n } from "../i18n/I18nProvider";
+import { LampsSection } from "../lamps/LampsSection";
+import { extractPairIntent } from "../lamps/pairingCode";
 
 const MAX_VENUE_NAME_CHARS = 120;
 
@@ -26,6 +28,7 @@ function ErrorAlert({ message }: { message: string }) {
 export function AppPage() {
   const { status, owner, venue, logout, refresh, setVenue } = useAuth();
   const { t } = useI18n();
+  const location = useLocation();
   const navigate = useNavigate();
 
   const [venueName, setVenueName] = useState("");
@@ -34,6 +37,11 @@ export function AppPage() {
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  // Track intentional sign-out synchronously so AuthProvider.logout() flipping
+  // status="unauthenticated" never forwards a pending pairing code to /login.
+  const signingOutRef = useRef(false);
+
+  const pairIntent = extractPairIntent(location.state);
 
   if (status === "loading") {
     return (
@@ -80,20 +88,32 @@ export function AppPage() {
   }
 
   if (status === "unauthenticated" || !owner) {
-    return <Navigate to="/login" replace />;
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={signingOutRef.current ? null : location.state}
+      />
+    );
   }
 
   async function handleSignOut() {
+    signingOutRef.current = true;
     setSigningOut(true);
     setSignOutFailed(false);
     try {
       await logout();
-      navigate("/login", { replace: true });
+      navigate("/login", { replace: true, state: null });
     } catch {
+      signingOutRef.current = false;
       setSignOutFailed(true);
     } finally {
       setSigningOut(false);
     }
+  }
+
+  function handleClearPairIntent() {
+    navigate("/app", { replace: true, state: null });
   }
 
   async function handleCreateVenue(e: FormEvent) {
@@ -170,7 +190,10 @@ export function AppPage() {
             <h1 className="text-2xl font-bold tracking-tight">
               {t("onboarding.title")}
             </h1>
-            <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--f-muted)" }}>
+            <p
+              className="mt-2 text-sm leading-relaxed"
+              style={{ color: "var(--f-muted)" }}
+            >
               {t("onboarding.subtitle")}
             </p>
 
@@ -180,7 +203,11 @@ export function AppPage() {
               </div>
             ) : null}
 
-            <form onSubmit={handleCreateVenue} className="mt-6 space-y-4" noValidate>
+            <form
+              onSubmit={handleCreateVenue}
+              className="mt-6 space-y-4"
+              noValidate
+            >
               <div>
                 <label
                   htmlFor="venue-name"
@@ -203,7 +230,10 @@ export function AppPage() {
                     color: "var(--f-text)",
                   }}
                 />
-                <p className="mt-1.5 text-xs" style={{ color: "var(--f-muted)" }}>
+                <p
+                  className="mt-1.5 text-xs"
+                  style={{ color: "var(--f-muted)" }}
+                >
                   {t("onboarding.nameHint")}
                 </p>
               </div>
@@ -259,18 +289,9 @@ export function AppPage() {
           <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">
             {venue.name}
           </h1>
-          <h2 className="mt-4 text-lg font-semibold">
-            {t("console.readyTitle")}
-          </h2>
-          <p
-            className="mt-2 max-w-2xl text-sm leading-relaxed sm:text-base"
-            style={{ color: "var(--f-muted)" }}
-          >
-            {t("console.readyBody")}
-          </p>
 
           <div
-            className="mt-6 flex flex-wrap items-center gap-2 border-t pt-4 text-xs sm:text-sm"
+            className="mt-5 flex flex-wrap items-center gap-2 border-t pt-4 text-xs sm:text-sm"
             style={{ borderColor: "var(--f-border)", color: "var(--f-muted)" }}
           >
             <span>{t("console.signedInAs")}</span>
@@ -282,6 +303,13 @@ export function AppPage() {
             </span>
           </div>
         </section>
+
+        <LampsSection
+          venueId={venue.id}
+          pairIntent={pairIntent}
+          onClearPairIntent={handleClearPairIntent}
+          onUnauthorized={refresh}
+        />
       </main>
     </div>
   );
