@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"math"
 	"net/http"
@@ -51,7 +52,11 @@ func (a *OwnerAPI) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	limitEmail := strings.ToLower(strings.TrimSpace(req.Email))
+	// An invalid address has no account to protect, so only the IP limit applies.
+	limitEmail, err := auth.NormalizeEmail(req.Email)
+	if err != nil {
+		limitEmail = ""
+	}
 	if ok, retryAfter := a.limiter.Allow(a.clientIP(r), limitEmail); !ok {
 		secs := int(math.Ceil(retryAfter.Seconds()))
 		if secs < 1 {
@@ -68,34 +73,31 @@ func (a *OwnerAPI) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "invalid email or password")
 			return
 		}
-		a.logger.Error("owner login failed",
-			"request_id", RequestID(r.Context()),
-			"err", err,
-		)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		a.writeInternalError(w, r, "owner login failed", err)
 		return
-	}
-
-	// Revoke any previous session carried by the request cookie (best effort)
-	// so re-login never orphans old session rows.
-	if prev, err := r.Cookie(ownerSessionCookieName); err == nil && prev.Value != "" {
-		_ = a.auth.Logout(r.Context(), prev.Value)
 	}
 
 	var venuePayload *venueDTO
 	if sess.VenueID != nil {
 		v, err := a.venues.Get(r.Context(), *sess.VenueID)
 		if err != nil && !errors.Is(err, venue.ErrNotFound) {
-			a.logger.Error("load owner venue on login failed",
-				"request_id", RequestID(r.Context()),
-				"err", err,
-			)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			// The client never receives this token, so do not leave its session.
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+			defer cancel()
+			_ = a.auth.Logout(cleanupCtx, rawToken)
+			a.writeInternalError(w, r, "load owner venue on login failed", err)
 			return
 		}
 		if err == nil {
 			venuePayload = toVenueDTO(v)
 		}
+	}
+
+	// Revoke any previous session carried by the request cookie (best effort)
+	// so re-login never orphans old session rows. This comes last, so a failed
+	// login attempt leaves the previous session usable.
+	if prev, err := r.Cookie(ownerSessionCookieName); err == nil && prev.Value != "" {
+		_ = a.auth.Logout(r.Context(), prev.Value)
 	}
 
 	a.setSessionCookie(w, rawToken, sess.ExpiresAt)
@@ -111,10 +113,9 @@ func (a *OwnerAPI) handleLogin(w http.ResponseWriter, r *http.Request) {
 func (a *OwnerAPI) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(ownerSessionCookieName); err == nil && cookie.Value != "" {
 		if err := a.auth.Logout(r.Context(), cookie.Value); err != nil {
-			a.logger.Error("revoke owner session failed",
-				"request_id", RequestID(r.Context()),
-				"err", err,
-			)
+			// Keep the cookie: the session is still valid, so do not claim otherwise.
+			a.writeInternalError(w, r, "revoke owner session failed", err)
+			return
 		}
 	}
 	a.clearSessionCookie(w)
@@ -132,11 +133,7 @@ func (a *OwnerAPI) handleMe(w http.ResponseWriter, r *http.Request) {
 	if sess.VenueID != nil {
 		v, err := a.venues.Get(r.Context(), *sess.VenueID)
 		if err != nil && !errors.Is(err, venue.ErrNotFound) {
-			a.logger.Error("load owner venue failed",
-				"request_id", RequestID(r.Context()),
-				"err", err,
-			)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			a.writeInternalError(w, r, "load owner venue failed", err)
 			return
 		}
 		if err == nil {

@@ -7,6 +7,22 @@ import { useI18n } from "../i18n/I18nProvider";
 
 const MAX_VENUE_NAME_CHARS = 120;
 
+function ErrorAlert({ message }: { message: string }) {
+  return (
+    <div
+      role="alert"
+      className="rounded-xl border px-4 py-3 text-sm font-medium"
+      style={{
+        backgroundColor: "var(--f-coral-bg)",
+        borderColor: "var(--f-coral-border)",
+        color: "var(--f-coral)",
+      }}
+    >
+      {message}
+    </div>
+  );
+}
+
 export function AppPage() {
   const { status, owner, venue, logout, refresh, setVenue } = useAuth();
   const { t } = useI18n();
@@ -16,6 +32,8 @@ export function AppPage() {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   if (status === "loading") {
     return (
@@ -27,15 +45,52 @@ export function AppPage() {
     );
   }
 
+  async function handleRetry() {
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  if (status === "error") {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <TopBar />
+        <main className="flex flex-1 items-center justify-center px-4 py-10">
+          <div className="w-full max-w-md space-y-4">
+            <ErrorAlert message={t("common.serverError")} />
+            <button
+              type="button"
+              onClick={handleRetry}
+              disabled={retrying}
+              className="min-h-[48px] w-full cursor-pointer rounded-xl px-4 py-3 text-base font-semibold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60"
+              style={{
+                backgroundColor: "var(--f-amber)",
+                color: "var(--f-on-amber)",
+              }}
+            >
+              {retrying ? t("common.loading") : t("common.retry")}
+            </button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   if (status === "unauthenticated" || !owner) {
     return <Navigate to="/login" replace />;
   }
 
   async function handleSignOut() {
     setSigningOut(true);
+    setSignOutFailed(false);
     try {
       await logout();
       navigate("/login", { replace: true });
+    } catch {
+      setSignOutFailed(true);
     } finally {
       setSigningOut(false);
     }
@@ -93,10 +148,17 @@ export function AppPage() {
     </button>
   );
 
+  const signOutAlert = signOutFailed ? (
+    <div className="mx-auto w-full max-w-5xl px-4 pt-4 sm:px-6">
+      <ErrorAlert message={t("common.signOutError")} />
+    </div>
+  ) : null;
+
   if (!venue) {
     return (
       <div className="flex min-h-screen flex-col">
         <TopBar badge={t("onboarding.badge")} rightSlot={signOutButton} />
+        {signOutAlert}
         <main className="flex flex-1 items-center justify-center px-4 py-10">
           <div
             className="w-full max-w-lg rounded-2xl border p-6 shadow-sm sm:p-8"
@@ -113,16 +175,8 @@ export function AppPage() {
             </p>
 
             {error ? (
-              <div
-                role="alert"
-                className="mt-5 rounded-xl border px-4 py-3 text-sm font-medium"
-                style={{
-                  backgroundColor: "var(--f-coral-bg)",
-                  borderColor: "var(--f-coral-border)",
-                  color: "var(--f-coral)",
-                }}
-              >
-                {error}
+              <div className="mt-5">
+                <ErrorAlert message={error} />
               </div>
             ) : null}
 
@@ -137,7 +191,6 @@ export function AppPage() {
                 <input
                   id="venue-name"
                   type="text"
-                  maxLength={120}
                   required
                   value={venueName}
                   onChange={(e) => setVenueName(e.target.value)}
@@ -180,6 +233,7 @@ export function AppPage() {
         badge={t("console.badge")}
         rightSlot={signOutButton}
       />
+      {signOutAlert}
       <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 px-4 py-8 sm:px-6">
         <section
           className="rounded-2xl border p-6 shadow-sm sm:p-8"

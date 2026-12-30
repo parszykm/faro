@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHashAndVerifyPassword(t *testing.T) {
@@ -104,6 +105,34 @@ func TestHasher_SemaphoreHonorsContextCancel(t *testing.T) {
 	}
 	if err := h.VerifyDummy(ctx, "valid-long-password"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("VerifyDummy with saturated semaphore and canceled ctx = %v, want context.Canceled", err)
+	}
+}
+
+func TestHasher_CapsConcurrentHashesAtThree(t *testing.T) {
+	h := NewHasher(0) // production default
+	for range 3 {
+		if err := h.acquire(context.Background()); err != nil {
+			t.Fatalf("acquire within cap: %v", err)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := h.acquire(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("4th acquire = %v, want context.DeadlineExceeded", err)
+	}
+	h.release()
+	if err := h.acquire(context.Background()); err != nil {
+		t.Fatalf("acquire after release: %v", err)
+	}
+}
+
+func TestLogin_OverlongPasswordRejectedBeforeLookup(t *testing.T) {
+	// The nil database proves that no lookup happens: known and unknown emails
+	// take the same path, so timing cannot reveal which accounts exist.
+	svc := NewService(nil)
+	_, _, err := svc.Login(context.Background(), "owner@faro.test", strings.Repeat("a", MaxPasswordBytes+1))
+	if !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("Login(overlong password) = %v, want ErrInvalidCredentials", err)
 	}
 }
 

@@ -6,6 +6,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
+	"time"
 )
 
 const maxJSONBodyBytes = 16 << 10 // 16 KiB
@@ -44,6 +46,11 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 			writeError(w, http.StatusRequestEntityTooLarge, "request body too large")
 			return false
 		}
+		if errors.Is(err, os.ErrDeadlineExceeded) {
+			w.Header().Set("Connection", "close")
+			writeError(w, http.StatusRequestTimeout, "request body timed out")
+			return false
+		}
 		writeError(w, http.StatusBadRequest, "invalid JSON request body")
 		return false
 	}
@@ -52,5 +59,8 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 		writeError(w, http.StatusBadRequest, "invalid JSON request body")
 		return false
 	}
+	// The body is fully read. Clear the deadline from withRequestLimits, or its
+	// expiry would cancel the request context while the handler is working.
+	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
 	return true
 }

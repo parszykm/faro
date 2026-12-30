@@ -16,7 +16,13 @@ import {
   type VenueDTO,
 } from "../api/client";
 
-export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
+// "error" means the session state is unknown: the server failed or was
+// unreachable. Only a 401 proves that the owner is signed out.
+export type AuthStatus =
+  | "loading"
+  | "authenticated"
+  | "unauthenticated"
+  | "error";
 
 interface AuthContextValue {
   status: AuthStatus;
@@ -48,9 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus("unauthenticated");
         return;
       }
-      setOwner(null);
-      setVenueState(null);
-      setStatus("unauthenticated");
+      setStatus("error");
     }
   }, []);
 
@@ -66,13 +70,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    try {
-      await postLogout();
-    } finally {
-      setOwner(null);
-      setVenueState(null);
-      setStatus("unauthenticated");
-    }
+    // On failure the session cookie is still valid, so stay signed in and let
+    // the caller report the error.
+    await postLogout();
+    setOwner(null);
+    setVenueState(null);
+    setStatus("unauthenticated");
   }, []);
 
   const setVenue = useCallback((nextVenue: VenueDTO) => {

@@ -3,6 +3,8 @@ package httpapi_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -10,7 +12,6 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -116,6 +117,31 @@ func (h *apiTestHarness) doJSON(t *testing.T, client *http.Client, method, path 
 		t.Fatalf("%s %s: %v", method, path, err)
 	}
 	return resp
+}
+
+// sessionToken returns the raw session token held in client's cookie jar.
+func (h *apiTestHarness) sessionToken(t *testing.T, client *http.Client) string {
+	t.Helper()
+	u, err := url.Parse(h.srv.URL)
+	if err != nil {
+		t.Fatalf("parse server URL: %v", err)
+	}
+	for _, c := range client.Jar.Cookies(u) {
+		if c.Name == "faro_owner_session" {
+			return c.Value
+		}
+	}
+	t.Fatal("client has no session cookie")
+	return ""
+}
+
+// meStatus calls GET /api/v1/auth/me with an explicit session token.
+func (h *apiTestHarness) meStatus(t *testing.T, token string) int {
+	t.Helper()
+	resp := h.doJSON(t, http.DefaultClient, http.MethodGet, "/api/v1/auth/me", nil,
+		map[string]string{"Cookie": "faro_owner_session=" + token})
+	resp.Body.Close()
+	return resp.StatusCode
 }
 
 func decodeBody[T any](t *testing.T, resp *http.Response) T {
@@ -256,6 +282,28 @@ func TestOwnerAPI_CrossTenantIsolationAndLifecycle(t *testing.T) {
 	}, nil)
 	resp.Body.Close()
 
+	countVenuesC := func() (n int) {
+		t.Helper()
+		if err := h.env.Admin.QueryRow(context.Background(), `
+			SELECT count(*) FROM public.venues v
+			  JOIN public.owners o ON o.id = v.owner_id
+			 WHERE o.email = 'owner-c@faro.test'`).Scan(&n); err != nil {
+			t.Fatalf("count Owner C venues: %v", err)
+		}
+		return n
+	}
+
+	// A venue id in the JSON body is rejected as an unknown field.
+	resp = h.doJSON(t, clientC, http.MethodPost, "/api/v1/venue",
+		map[string]string{"name": "Smuggled", "venue_id": venueB.ID}, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("POST /api/v1/venue with venue_id = %d, want 400", resp.StatusCode)
+	}
+	if n := countVenuesC(); n != 0 {
+		t.Fatalf("Owner C venues after smuggling attempt = %d, want 0", n)
+	}
+
 	const workers = 5
 	var (
 		wg        sync.WaitGroup
@@ -290,14 +338,17 @@ func TestOwnerAPI_CrossTenantIsolationAndLifecycle(t *testing.T) {
 		t.Fatalf("concurrent POST /api/v1/venue: 201=%d 409=%d other=%v, want 1/%d/[]",
 			created, conflicts, other, workers-1)
 	}
+	if n := countVenuesC(); n != 1 {
+		t.Fatalf("Owner C venues after concurrent creates = %d, want 1", n)
+	}
 }
 
 func TestOwnerAPI_SecuritySlidingCookieLogoutAndReset(t *testing.T) {
 	h := newAPITestHarness(t, auth.LoginLimiterConfig{
-		IPBurst:     10,
-		IPRefill:    time.Minute,
-		EmailBurst:  2,
-		EmailRefill: time.Minute,
+		IPBurst:    10,
+		IPRefill:   time.Minute,
+		PairBurst:  2,
+		PairRefill: time.Minute,
 	})
 	const pw = "security-test-password-123"
 	h.seedOwner(t, "sec@faro.test", pw)
@@ -408,14 +459,24 @@ func TestOwnerAPI_SecuritySlidingCookieLogoutAndReset(t *testing.T) {
 	if !cookies[0].Expires.After(earlier.Add(24 * time.Hour)) {
 		t.Errorf("re-issued cookie Expires = %v, want > %v", cookies[0].Expires, earlier.Add(24*time.Hour))
 	}
+	rawToken, err := base64.RawURLEncoding.DecodeString(cookies[0].Value)
+	if err != nil {
+		t.Fatalf("decode session token: %v", err)
+	}
+	tokenHash := sha256.Sum256(rawToken)
+	var dbExpires time.Time
+	if err := h.env.Admin.QueryRow(context.Background(),
+		"SELECT expires_at FROM public.owner_sessions WHERE token_hash = $1", tokenHash[:],
+	).Scan(&dbExpires); err != nil {
+		t.Fatalf("read extended expires_at: %v", err)
+	}
+	// Cookies carry whole seconds.
+	if want := dbExpires.UTC().Truncate(time.Second); !cookies[0].Expires.Equal(want) {
+		t.Errorf("re-issued cookie Expires = %v, want the database expires_at %v", cookies[0].Expires, want)
+	}
 
 	// 6. Re-login on dev1 revokes its previous session token.
-	u, _ := url.Parse(h.srv.URL)
-	oldCookies := dev1.Jar.Cookies(u)
-	if len(oldCookies) != 1 {
-		t.Fatalf("expected 1 cookie on dev1 before re-login, got %d", len(oldCookies))
-	}
-	oldToken := oldCookies[0].Value
+	oldToken := h.sessionToken(t, dev1)
 
 	h.seedOwner(t, "relogin@faro.test", pw)
 	rRelogin := h.doJSON(t, dev1, http.MethodPost, "/api/v1/auth/login", map[string]string{
@@ -426,47 +487,86 @@ func TestOwnerAPI_SecuritySlidingCookieLogoutAndReset(t *testing.T) {
 		t.Fatalf("re-login status = %d, want 200", rRelogin.StatusCode)
 	}
 
-	// Old token must now return 401.
-	reqOld, _ := http.NewRequest(http.MethodGet, h.srv.URL+"/api/v1/auth/me", nil)
-	reqOld.AddCookie(&http.Cookie{Name: "faro_owner_session", Value: oldToken})
-	rOld, err := http.DefaultClient.Do(reqOld)
-	if err != nil {
-		t.Fatalf("old token check: %v", err)
+	if got := h.meStatus(t, oldToken); got != http.StatusUnauthorized {
+		t.Fatalf("old token after re-login status = %d, want 401", got)
 	}
-	rOld.Body.Close()
-	if rOld.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("old token after re-login status = %d, want 401", rOld.StatusCode)
+	if got := h.meStatus(t, h.sessionToken(t, dev1)); got != http.StatusOK {
+		t.Fatalf("new token after re-login status = %d, want 200", got)
+	}
+}
+
+// Tokens are replayed without a cookie jar, so a 401 proves that the server
+// revoked the session rather than that the browser dropped its cookie.
+func TestOwnerAPI_LogoutAndResetRevokeServerSide(t *testing.T) {
+	h := newAPITestHarness(t, auth.LoginLimiterConfig{IPBurst: 100, PairBurst: 100})
+	const (
+		email = "devices@faro.test"
+		pw    = "security-test-password-123"
+	)
+	h.seedOwner(t, email, pw)
+
+	login := func() (*http.Client, string) {
+		t.Helper()
+		client := h.newClient(t)
+		resp := h.doJSON(t, client, http.MethodPost, "/api/v1/auth/login",
+			map[string]string{"email": email, "password": pw}, nil)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("login status = %d, want 200", resp.StatusCode)
+		}
+		return client, h.sessionToken(t, client)
+	}
+	dev1, tok1 := login()
+	_, tok2 := login()
+	_, tok3 := login()
+
+	// Logout on one device revokes only that device of the same owner.
+	resp := h.doJSON(t, dev1, http.MethodPost, "/api/v1/auth/logout", nil, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("logout status = %d, want 204", resp.StatusCode)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+		t.Errorf("logout Cache-Control = %q, want no-store", got)
+	}
+	for tok, want := range map[string]int{
+		tok1: http.StatusUnauthorized,
+		tok2: http.StatusOK,
+		tok3: http.StatusOK,
+	} {
+		if got := h.meStatus(t, tok); got != want {
+			t.Fatalf("after dev1 logout: status = %d, want %d", got, want)
+		}
 	}
 
-	// 7. Logout on dev1 revokes dev1 only; dev2 stays authenticated.
-	rLogout := h.doJSON(t, dev1, http.MethodPost, "/api/v1/auth/logout", nil, nil)
-	rLogout.Body.Close()
-	if rLogout.StatusCode != http.StatusNoContent {
-		t.Fatalf("logout status = %d, want 204", rLogout.StatusCode)
-	}
-	rAfterLogout := h.doJSON(t, dev1, http.MethodGet, "/api/v1/auth/me", nil, nil)
-	rAfterLogout.Body.Close()
-	if rAfterLogout.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("dev1 after logout status = %d, want 401", rAfterLogout.StatusCode)
-	}
-	rDev2Still := h.doJSON(t, dev2, http.MethodGet, "/api/v1/auth/me", nil, nil)
-	rDev2Still.Body.Close()
-	if rDev2Still.StatusCode != http.StatusOK {
-		t.Fatalf("dev2 after dev1 logout status = %d, want 200", rDev2Still.StatusCode)
-	}
-
-	// 8. Operator password reset immediately invalidates dev2's session.
-	if err := auth.ResetOwnerPassword(context.Background(), h.mig, "flow@faro.test", "brand-new-password-789"); err != nil {
+	// A password reset revokes every remaining session at once.
+	if err := auth.ResetOwnerPassword(context.Background(), h.mig, email, "brand-new-password-789"); err != nil {
 		t.Fatalf("ResetOwnerPassword: %v", err)
 	}
-	rAfterReset := h.doJSON(t, dev2, http.MethodGet, "/api/v1/auth/me", nil, nil)
-	rAfterReset.Body.Close()
-	if rAfterReset.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("dev2 after password reset status = %d, want 401", rAfterReset.StatusCode)
+	for i, tok := range []string{tok2, tok3} {
+		if got := h.meStatus(t, tok); got != http.StatusUnauthorized {
+			t.Fatalf("dev%d after password reset status = %d, want 401", i+2, got)
+		}
 	}
+}
 
-	// Verify Cache-Control: no-store on auth response.
-	if got := rAfterReset.Header.Get("Cache-Control"); !strings.Contains(got, "no-store") {
-		t.Errorf("auth response Cache-Control = %q, want no-store", got)
+func TestOwnerAPI_FailedLogoutIsNotReportedAsSuccess(t *testing.T) {
+	h := newAPITestHarness(t, auth.LoginLimiterConfig{})
+	const pw = "security-test-password-123"
+	h.seedOwner(t, "outage@faro.test", pw)
+	client := h.newClient(t)
+	resp := h.doJSON(t, client, http.MethodPost, "/api/v1/auth/login",
+		map[string]string{"email": "outage@faro.test", "password": pw}, nil)
+	resp.Body.Close()
+	h.sessionToken(t, client) // logged in
+
+	h.env.App.Close() // the database becomes unavailable
+	resp = h.doJSON(t, client, http.MethodPost, "/api/v1/auth/logout", nil, nil)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("logout without a database = %d, want 500", resp.StatusCode)
+	}
+	if len(resp.Cookies()) != 0 {
+		t.Fatalf("failed logout changed cookies: %v", resp.Cookies())
 	}
 }

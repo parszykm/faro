@@ -117,6 +117,9 @@ func TestOwnerCLI_CreateAndResetIntegration(t *testing.T) {
 	if strings.Contains(err.Error(), "piped@faro.test") {
 		t.Fatalf("email leaked in duplicate error: %v", err)
 	}
+	if strings.Contains(dupOut.String(), "password") {
+		t.Fatalf("failed create printed a password: %q", dupOut.String())
+	}
 
 	// 2. --generate creates owner and prints one password that verifies.
 	var out2, err2 bytes.Buffer
@@ -124,7 +127,13 @@ func TestOwnerCLI_CreateAndResetIntegration(t *testing.T) {
 	if err := cli2.run(ctx, []string{"create", "--email", "gen@faro.test", "--generate"}); err != nil {
 		t.Fatalf("cli create (--generate): %v", err)
 	}
+	if n := strings.Count(out2.String()+err2.String(), "password: "); n != 1 {
+		t.Fatalf("generated password printed %d times, want exactly 1", n)
+	}
 	genPassword := extractLineValue(t, out2.String(), "password: ")
+	if n := strings.Count(out2.String()+err2.String(), genPassword); n != 1 {
+		t.Fatalf("generated password value appears %d times, want exactly 1", n)
+	}
 	if _, _, err := svc.Login(ctx, "gen@faro.test", genPassword); err != nil {
 		t.Fatalf("Login with generated password: %v", err)
 	}
@@ -134,6 +143,9 @@ func TestOwnerCLI_CreateAndResetIntegration(t *testing.T) {
 	cliUnknown := ownerCLI{stdin: strings.NewReader(""), stdout: &outUnknown, stderr: &outUnknown}
 	if err := cliUnknown.run(ctx, []string{"reset-password", "--email", "nobody@faro.test", "--generate"}); !errors.Is(err, auth.ErrOwnerNotFound) {
 		t.Fatalf("reset-password unknown error = %v, want ErrOwnerNotFound", err)
+	}
+	if strings.Contains(outUnknown.String(), "password") {
+		t.Fatalf("failed reset printed a password: %q", outUnknown.String())
 	}
 
 	// 4. reset-password --generate revokes existing sessions and updates password.

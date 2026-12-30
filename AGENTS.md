@@ -32,7 +32,7 @@ Local Postgres runs via `@docker-compose.yml` on `127.0.0.1:54329`; `@Makefile` 
 - `make verify-managed` — the same checks against Neon; needs `MANAGED_ADMIN_URL`, `MANAGED_MIGRATION_URL`, `MANAGED_DATABASE_URL`.
 - `make image` — build the runtime container image (`VERSION`, `IMAGE_TAG`).
 - `make vuln` — Scan reachable Go dependencies with govulncheck.
-- CI: `@.github/workflows/ci.yml` runs `make lint`, `make test`, `make test-managed` and `make image` on pushes to `main` and pull requests, then migrates and deploys from `main`.
+- CI: `@.github/workflows/ci.yml` runs the frontend type-check, tests and build, `make lint`, `make test`, `make test-managed` and `make image` on pushes to `main` and pull requests, then migrates and deploys from `main`.
 
 ## Project Structure & Canonical Docs
 

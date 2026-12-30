@@ -1,9 +1,12 @@
 package httpapi
 
 import (
+	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/parszykm/faro/internal/auth"
 	"github.com/parszykm/faro/internal/venue"
@@ -33,6 +36,8 @@ type OwnerAPI struct {
 	trustFlyHeaders bool
 	publicOrigin    string
 	spa             fs.FS
+	requestTimeout  time.Duration
+	bodyTimeout     time.Duration
 }
 
 // NewOwnerAPI builds an OwnerAPI. Nil Auth, Venues, or Limiter panics at
@@ -60,6 +65,8 @@ func NewOwnerAPI(cfg OwnerAPIConfig) *OwnerAPI {
 		trustFlyHeaders: cfg.TrustFlyHeaders,
 		publicOrigin:    cfg.PublicOrigin,
 		spa:             cfg.SPA,
+		requestTimeout:  defaultRequestTimeout,
+		bodyTimeout:     defaultBodyTimeout,
 	}
 }
 
@@ -67,19 +74,32 @@ func NewOwnerAPI(cfg OwnerAPIConfig) *OwnerAPI {
 // The /api/ and / catch-alls are method-less so they never conflict with F-02's
 // /healthz, /readyz, or temporary sseprobe routes.
 func (a *OwnerAPI) Register(mux *http.ServeMux) {
-	mux.Handle("POST /api/v1/auth/login",
-		withSecurityHeaders(withNoStore(a.requireSameOrigin(http.HandlerFunc(a.handleLogin)))))
-	mux.Handle("POST /api/v1/auth/logout",
-		withSecurityHeaders(withNoStore(a.requireSameOrigin(http.HandlerFunc(a.handleLogout)))))
-	mux.Handle("GET /api/v1/auth/me",
-		withSecurityHeaders(withNoStore(a.requireOwnerSession(http.HandlerFunc(a.handleMe)))))
-	mux.Handle("GET /api/v1/venue",
-		withSecurityHeaders(withNoStore(a.requireOwnerSession(http.HandlerFunc(a.handleGetVenue)))))
+	api := func(h http.Handler) http.Handler {
+		return withSecurityHeaders(withNoStore(a.withRequestLimits(h)))
+	}
+	mux.Handle("POST /api/v1/auth/login", api(a.requireSameOrigin(http.HandlerFunc(a.handleLogin))))
+	mux.Handle("POST /api/v1/auth/logout", api(a.requireSameOrigin(http.HandlerFunc(a.handleLogout))))
+	mux.Handle("GET /api/v1/auth/me", api(a.requireOwnerSession(http.HandlerFunc(a.handleMe))))
+	mux.Handle("GET /api/v1/venue", api(a.requireOwnerSession(http.HandlerFunc(a.handleGetVenue))))
 	mux.Handle("POST /api/v1/venue",
-		withSecurityHeaders(withNoStore(a.requireSameOrigin(a.requireOwnerSession(http.HandlerFunc(a.handleCreateVenue))))))
+		api(a.requireSameOrigin(a.requireOwnerSession(http.HandlerFunc(a.handleCreateVenue)))))
 
 	mux.Handle("/api/", withSecurityHeaders(withNoStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	}))))
 	mux.Handle("/", withSecurityHeaders(newSPAHandler(a.spa)))
+}
+
+// writeInternalError logs err and answers 503 when the request ran out of time
+// or the client went away, or 500 otherwise.
+func (a *OwnerAPI) writeInternalError(w http.ResponseWriter, r *http.Request, msg string, err error) {
+	ctxErr := r.Context().Err()
+	if !errors.Is(ctxErr, context.Canceled) {
+		a.logger.Error(msg, "request_id", RequestID(r.Context()), "err", err)
+	}
+	if ctxErr != nil {
+		writeError(w, http.StatusServiceUnavailable, "service temporarily unavailable")
+		return
+	}
+	writeError(w, http.StatusInternalServerError, "internal server error")
 }

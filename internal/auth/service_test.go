@@ -119,6 +119,48 @@ func TestService_OwnerLifecycleAndSessions(t *testing.T) {
 	}
 }
 
+// A reset that lands between password verification and session creation must
+// win: the login fails and leaves no session behind.
+func TestService_PasswordResetDefeatsInFlightLogin(t *testing.T) {
+	env := dbtest.New(t)
+	ctx := context.Background()
+	mig := connectMigrator(ctx, t, env.MigratorDSN)
+
+	const (
+		email = "race@bistro.pl"
+		oldPW = "leaked-old-password-123"
+		newPW = "fresh-new-password-456"
+	)
+	ownerID, err := auth.CreateOwner(ctx, mig, email, oldPW)
+	if err != nil {
+		t.Fatalf("CreateOwner: %v", err)
+	}
+
+	// Login reads the clock after verifying the password and before creating
+	// the session, so the clock is a deterministic hook into that window.
+	resets := 0
+	svc := auth.NewService(env.App, auth.WithClock(func() time.Time {
+		resets++
+		if err := auth.ResetOwnerPassword(ctx, mig, email, newPW); err != nil {
+			t.Errorf("ResetOwnerPassword: %v", err)
+		}
+		return time.Now()
+	}))
+	if _, _, err := svc.Login(ctx, email, oldPW); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("Login racing a reset = %v, want ErrInvalidCredentials", err)
+	}
+	if resets != 1 {
+		t.Fatalf("resets = %d, want 1 (the hook did not run in the window)", resets)
+	}
+	var sessions int
+	if err := env.Admin.QueryRow(ctx, "SELECT count(*) FROM public.owner_sessions WHERE owner_id = $1", ownerID).Scan(&sessions); err != nil {
+		t.Fatalf("count sessions: %v", err)
+	}
+	if sessions != 0 {
+		t.Fatalf("sessions after reset = %d, want 0", sessions)
+	}
+}
+
 func TestService_SlidingTTLThrottlingCapAndCleanup(t *testing.T) {
 	env := dbtest.New(t)
 	ctx := context.Background()
@@ -138,13 +180,28 @@ func TestService_SlidingTTLThrottlingCapAndCleanup(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
-	// 1. Fresh session (< 1h since last_seen_at): Authenticate does NOT refresh.
+	readTimes := func() (expires, lastSeen time.Time) {
+		t.Helper()
+		if err := env.Admin.QueryRow(ctx,
+			"SELECT expires_at, last_seen_at FROM public.owner_sessions WHERE id = $1", sess.ID,
+		).Scan(&expires, &lastSeen); err != nil {
+			t.Fatalf("read session times: %v", err)
+		}
+		return expires, lastSeen
+	}
+
+	// 1. Fresh session (< 1h since last_seen_at): Authenticate writes nothing.
+	expBefore, seenBefore := readTimes()
 	got, err := svc.Authenticate(ctx, tok)
 	if err != nil {
 		t.Fatalf("Authenticate(fresh): %v", err)
 	}
 	if got.Refreshed {
 		t.Error("fresh session reported Refreshed=true, want false")
+	}
+	if expAfter, seenAfter := readTimes(); !expAfter.Equal(expBefore) || !seenAfter.Equal(seenBefore) {
+		t.Errorf("fresh Authenticate changed (expires_at, last_seen_at) from (%v, %v) to (%v, %v)",
+			expBefore, seenBefore, expAfter, seenAfter)
 	}
 
 	// 2. Backdate last_seen_at > 1h and pull expires_at slightly earlier so we
@@ -200,10 +257,24 @@ func TestService_SlidingTTLThrottlingCapAndCleanup(t *testing.T) {
 		t.Errorf("near-cap ExpiresAt = %v, want capped at %v", gotCap.ExpiresAt, nearCap)
 	}
 
+	// Past the hard cap the session is dead, however recently it was used.
+	if _, err := env.Admin.Exec(ctx, `
+		UPDATE public.owner_sessions
+		   SET last_seen_at        = now(),
+		       expires_at          = now() - interval '1 second',
+		       absolute_expires_at = now() - interval '1 second'
+		 WHERE id = $1`, sess.ID); err != nil {
+		t.Fatalf("pass absolute expiry: %v", err)
+	}
+	if _, err := svc.Authenticate(ctx, tok); !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("Authenticate(past absolute_expires_at) = %v, want ErrUnauthenticated", err)
+	}
+
 	// 4. Past expires_at -> ErrUnauthenticated, and next Login purges expired rows.
 	if _, err := env.Admin.Exec(ctx, `
 		UPDATE public.owner_sessions
-		   SET expires_at = now() - interval '1 minute'
+		   SET expires_at          = now() - interval '1 minute',
+		       absolute_expires_at = now() + interval '1 day'
 		 WHERE id = $1`, sess.ID); err != nil {
 		t.Fatalf("expire session: %v", err)
 	}

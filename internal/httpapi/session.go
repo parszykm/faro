@@ -61,11 +61,7 @@ func (a *OwnerAPI) requireOwnerSession(next http.Handler) http.Handler {
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
-			a.logger.Error("authenticate owner session failed",
-				"request_id", RequestID(r.Context()),
-				"err", err,
-			)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			a.writeInternalError(w, r, "authenticate owner session failed", err)
 			return
 		}
 

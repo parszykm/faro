@@ -32,6 +32,13 @@ func newSPAHandler(fsys fs.FS) http.Handler {
 			if serveStaticFile(w, r, fsys, clean) {
 				return
 			}
+			// A missing build asset is not a client-side route. Answering with
+			// index.html would hide a stale page behind a MIME-type error.
+			if strings.HasPrefix(clean, "assets/") {
+				w.Header().Set("Cache-Control", "no-store")
+				http.NotFound(w, r)
+				return
+			}
 		}
 
 		// Fall back to index.html for SPA client-side routes (/, /login, /app, /bar, ...).

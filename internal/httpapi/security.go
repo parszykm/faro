@@ -1,11 +1,36 @@
 package httpapi
 
 import (
-	"net"
+	"context"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
+	"time"
 )
+
+const (
+	// defaultRequestTimeout bounds database work and the password-hash queue.
+	defaultRequestTimeout = 15 * time.Second
+	// defaultBodyTimeout bounds how long a client may take to send its body.
+	defaultBodyTimeout = 10 * time.Second
+)
+
+// withRequestLimits puts a deadline on the request context and on reading the
+// request body. The server has no global timeouts because of SSE streams, so
+// ordinary API routes opt in here. The read deadline also covers net/http
+// draining a body that no handler has read; decodeJSON clears it on success.
+func (a *OwnerAPI) withRequestLimits(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 {
+			// Unsupported only by test recorders, which have no connection.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(a.bodyTimeout))
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), a.requestTimeout)
+		defer cancel()
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 func withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -74,15 +99,24 @@ func (a *OwnerAPI) originMatches(origin, requestHost string) bool {
 	return requestHost != "" && strings.EqualFold(u.Host, requestHost)
 }
 
+// clientIP returns the rate-limiting key for the client address. IPv6 clients
+// are grouped by /64, because one subscriber usually controls a whole /64.
 func (a *OwnerAPI) clientIP(r *http.Request) string {
 	if a.trustFlyHeaders {
-		if ip := strings.TrimSpace(r.Header.Get("Fly-Client-IP")); ip != "" {
-			return ip
+		if addr, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("Fly-Client-IP"))); err == nil {
+			return ipLimitKey(addr)
 		}
 	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
-	if err == nil && host != "" {
-		return host
+	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+		return ipLimitKey(ap.Addr())
 	}
-	return strings.TrimSpace(r.RemoteAddr)
+	return r.RemoteAddr
+}
+
+func ipLimitKey(addr netip.Addr) string {
+	addr = addr.Unmap().WithZone("")
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
 }

@@ -76,6 +76,17 @@ func TestSPA_RoutingAssetsAndAPIFallback(t *testing.T) {
 		}
 	})
 
+	t.Run("missing_asset_returns_404_not_index_html", func(t *testing.T) {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assets/app-old.js", nil))
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "faro-spa") {
+			t.Fatalf("GET missing asset = %d %q, want 404 without index.html", rec.Code, rec.Body.String())
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("Cache-Control = %q, want no-store", got)
+		}
+	})
+
 	t.Run("unknown_api_returns_json_404_not_index_html", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/does-not-exist", nil)
@@ -131,28 +142,21 @@ func TestRouterComposition_WithSSEProbeNoConflict(t *testing.T) {
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 
-	// /healthz still works.
-	resp, err := http.Get(srv.URL + "/healthz")
-	if err != nil {
-		t.Fatalf("GET /healthz: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /healthz status = %d, want 200", resp.StatusCode)
-	}
-
-	// /readyz still works.
-	resp, err = http.Get(srv.URL + "/readyz")
-	if err != nil {
-		t.Fatalf("GET /readyz: %v", err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /readyz status = %d, want 200", resp.StatusCode)
+	// Health routes reach their own handlers, not the SPA fallback (also 200).
+	for _, path := range []string{"/healthz", "/readyz"} {
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !json.Valid(body) {
+			t.Fatalf("GET %s = %d %q, want 200 with a JSON body", path, resp.StatusCode, body)
+		}
 	}
 
 	// Probe page reaches sseprobe and preserves Referrer-Policy: no-referrer.
-	resp, err = http.Get(srv.URL + "/_probe/" + token + "/")
+	resp, err := http.Get(srv.URL + "/_probe/" + token + "/")
 	if err != nil {
 		t.Fatalf("GET probe page: %v", err)
 	}

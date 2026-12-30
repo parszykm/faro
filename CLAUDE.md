@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. F-02 put it live on Fly.io with Neon Postgres; operating procedures are in `docs/runbook.md`. Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
+Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. F-02 put it live on Fly.io with Neon Postgres; operating procedures are in `docs/runbook.md`. S-01 added owner sign-in, single isolated venue onboarding, the `faro owner` CLI and the embedded React SPA. Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
 
 ## Commands
 
@@ -22,7 +22,13 @@ Local Postgres runs in Docker on `127.0.0.1:54329` (54322 belongs to an unrelate
 - `make image` — build the runtime container image (`VERSION`, `IMAGE_TAG`).
 - `make vuln` — govulncheck.
 
-CI (`.github/workflows/ci.yml`) runs `make lint`, `make test`, `make test-managed` and `make image` on every push to `main` and every pull request.
+CI (`.github/workflows/ci.yml`) runs the frontend type-check, tests and build, then `make lint`, `make test`, `make test-managed` and `make image` on every push to `main` and every pull request.
+
+## Frontend
+
+- `web/` is the Vite + React 19 + TypeScript + Tailwind v4 SPA (Node 24). `web/go.mod` is a sentinel nested module that keeps Go tooling out of `web/node_modules`; do not remove it.
+- `vite build` writes to `internal/webui/dist`, which `internal/webui` embeds with `go:embed`. Only `dist/.gitkeep` is tracked, so Go code compiles on a clean clone; without a built SPA, UI routes return `503` and `/api/*` keeps working.
+- Only owner routes load the session. `/bar` must never request or show venue data.
 
 ## Production rules
 

@@ -29,6 +29,8 @@ func TestNormalizeName(t *testing.T) {
 		{"trimmed", "  Bistro Faro  ", "Bistro Faro", false},
 		{"multibyte_utf8", "  Café Żółć  ", "Café Żółć", false},
 		{"exact_120_runes", strings.Repeat("ż", 120), strings.Repeat("ż", 120), false},
+		{"nul_character", "Bistro\x00Faro", "", true},
+		{"control_character", "Bistro\nFaro", "", true},
 		{"over_121_runes", strings.Repeat("ż", 121), "", true},
 	}
 	for _, tc := range cases {

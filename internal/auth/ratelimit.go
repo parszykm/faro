@@ -7,13 +7,17 @@ import (
 	"time"
 )
 
-// Default login rate-limiter bounds.
+// Default login rate-limiter bounds. The tight limit applies per (IP, email)
+// pair. The email-wide limit is loose enough that a single IP, held to its own
+// limit, cannot exhaust it and lock the owner out.
 const (
 	DefaultLoginLimiterCapacity = 4096
 	DefaultIPBurst              = 10
 	DefaultIPRefill             = 6 * time.Second
-	DefaultEmailBurst           = 5
-	DefaultEmailRefill          = 12 * time.Second
+	DefaultPairBurst            = 5
+	DefaultPairRefill           = 12 * time.Second
+	DefaultEmailBurst           = 50
+	DefaultEmailRefill          = 2 * time.Second
 )
 
 // LoginLimiterConfig configures LoginLimiter. Zero values use defaults.
@@ -21,89 +25,82 @@ type LoginLimiterConfig struct {
 	MaxEntries  int
 	IPBurst     int
 	IPRefill    time.Duration
+	PairBurst   int
+	PairRefill  time.Duration
 	EmailBurst  int
 	EmailRefill time.Duration
 	Now         func() time.Time
 }
 
-// LoginLimiter applies bounded-memory per-IP and per-email token buckets to
-// protect the Argon2id login endpoint from brute-force and CPU exhaustion.
+// LoginLimiter applies bounded-memory token buckets per IP, per (IP, email)
+// pair, and per email to protect the Argon2id login endpoint from brute-force
+// and CPU exhaustion.
 type LoginLimiter struct {
 	mu      sync.Mutex
 	now     func() time.Time
 	ipLRU   *bucketLRU
+	pairLRU *bucketLRU
 	mailLRU *bucketLRU
 }
 
 // NewLoginLimiter constructs a LoginLimiter with bounded LRU state.
 func NewLoginLimiter(cfg LoginLimiterConfig) *LoginLimiter {
-	maxEntries := cfg.MaxEntries
-	if maxEntries <= 0 {
-		maxEntries = DefaultLoginLimiterCapacity
-	}
-	ipBurst := cfg.IPBurst
-	if ipBurst <= 0 {
-		ipBurst = DefaultIPBurst
-	}
-	ipRefill := cfg.IPRefill
-	if ipRefill <= 0 {
-		ipRefill = DefaultIPRefill
-	}
-	emailBurst := cfg.EmailBurst
-	if emailBurst <= 0 {
-		emailBurst = DefaultEmailBurst
-	}
-	emailRefill := cfg.EmailRefill
-	if emailRefill <= 0 {
-		emailRefill = DefaultEmailRefill
-	}
+	maxEntries := positiveOr(cfg.MaxEntries, DefaultLoginLimiterCapacity)
 	nowFn := cfg.Now
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 
 	return &LoginLimiter{
-		now:     nowFn,
-		ipLRU:   newBucketLRU(maxEntries, float64(ipBurst), ipRefill),
-		mailLRU: newBucketLRU(maxEntries, float64(emailBurst), emailRefill),
+		now: nowFn,
+		ipLRU: newBucketLRU(maxEntries,
+			float64(positiveOr(cfg.IPBurst, DefaultIPBurst)), positiveOr(cfg.IPRefill, DefaultIPRefill)),
+		pairLRU: newBucketLRU(maxEntries,
+			float64(positiveOr(cfg.PairBurst, DefaultPairBurst)), positiveOr(cfg.PairRefill, DefaultPairRefill)),
+		mailLRU: newBucketLRU(maxEntries,
+			float64(positiveOr(cfg.EmailBurst, DefaultEmailBurst)), positiveOr(cfg.EmailRefill, DefaultEmailRefill)),
 	}
+}
+
+func positiveOr[T int | time.Duration](v, fallback T) T {
+	if v <= 0 {
+		return fallback
+	}
+	return v
 }
 
 // Allow reports whether a login attempt from ip for email is permitted.
 // When denied, retryAfter is the minimum duration until a token refills.
-// Tokens are deducted only when both applicable buckets permit the attempt.
+//
+// email must be normalized, or empty when it is not a valid address. The IP is
+// checked first and charged for every attempt that reaches the email buckets,
+// so an already limited IP can neither create nor evict them.
 func (l *LoginLimiter) Allow(ip, email string) (allowed bool, retryAfter time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
 	now := l.now()
-	var ipBucket, emailBucket *tokenBucket
-	var wait time.Duration
-
 	if ip != "" {
-		ipBucket = l.ipLRU.getOrCreate(ip, now)
-		ipBucket.refill(now, l.ipLRU.burst, l.ipLRU.refillInterval)
-		if ipBucket.tokens < 1.0 {
-			wait = maxDuration(wait, ipBucket.timeUntilToken(l.ipLRU.refillInterval))
+		b := l.ipLRU.getOrCreate(ip, now)
+		if wait := l.ipLRU.wait(b); wait > 0 {
+			return false, wait
 		}
+		b.tokens--
 	}
-	if email != "" {
-		emailBucket = l.mailLRU.getOrCreate(email, now)
-		emailBucket.refill(now, l.mailLRU.burst, l.mailLRU.refillInterval)
-		if emailBucket.tokens < 1.0 {
-			wait = maxDuration(wait, emailBucket.timeUntilToken(l.mailLRU.refillInterval))
-		}
+	if email == "" {
+		return true, 0
 	}
 
-	if wait > 0 {
+	pair := l.pairLRU.getOrCreate(ip+"|"+email, now)
+	if wait := l.pairLRU.wait(pair); wait > 0 {
 		return false, wait
 	}
-	if ipBucket != nil {
-		ipBucket.tokens -= 1.0
+	mail := l.mailLRU.getOrCreate(email, now)
+	if wait := l.mailLRU.wait(mail); wait > 0 {
+		return false, wait
 	}
-	if emailBucket != nil {
-		emailBucket.tokens -= 1.0
-	}
+	pair.tokens--
+	mail.tokens--
 	return true, 0
 }
 
@@ -153,10 +150,18 @@ func newBucketLRU(capacity int, burst float64, interval time.Duration) *bucketLR
 	}
 }
 
+// wait returns how long until b has a token, or 0 when it has one now.
+func (c *bucketLRU) wait(b *tokenBucket) time.Duration {
+	return b.timeUntilToken(c.refillInterval)
+}
+
+// getOrCreate returns the bucket for key, refilled up to now.
 func (c *bucketLRU) getOrCreate(key string, now time.Time) *tokenBucket {
 	if elem, ok := c.entries[key]; ok {
 		c.order.MoveToFront(elem)
-		return elem.Value.(*tokenBucket)
+		b := elem.Value.(*tokenBucket)
+		b.refill(now, c.burst, c.refillInterval)
+		return b
 	}
 	if c.order.Len() >= c.capacity {
 		oldest := c.order.Back()
@@ -173,11 +178,4 @@ func (c *bucketLRU) getOrCreate(key string, now time.Time) *tokenBucket {
 	elem := c.order.PushFront(b)
 	c.entries[key] = elem
 	return b
-}
-
-func maxDuration(a, b time.Duration) time.Duration {
-	if b > a {
-		return b
-	}
-	return a
 }

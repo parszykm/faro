@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -25,7 +26,7 @@ const (
 
 // Domain sentinel errors.
 var (
-	ErrInvalidName   = errors.New("venue: name must be between 1 and 120 characters")
+	ErrInvalidName   = errors.New("venue: name must be 1 to 120 characters without control characters")
 	ErrAlreadyExists = errors.New("venue: owner already has a venue")
 	ErrNotFound      = errors.New("venue: not found")
 )
@@ -47,11 +48,15 @@ func NewService(database *db.DB) *Service {
 	return &Service{db: database}
 }
 
-// NormalizeName trims surrounding whitespace and validates the 1..120 rune bound.
+// NormalizeName trims surrounding whitespace, validates the 1..120 rune bound,
+// and rejects control characters (PostgreSQL text cannot store NUL).
 func NormalizeName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	n := utf8.RuneCountInString(name)
 	if n < minNameRunes || n > maxNameRunes {
+		return "", ErrInvalidName
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) {
 		return "", ErrInvalidName
 	}
 	return name, nil

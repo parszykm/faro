@@ -103,6 +103,12 @@ func NewService(database *db.DB, opts ...Option) *Service {
 // Login authenticates an owner with email and password, creating a revocable
 // sliding-TTL session and returning the raw opaque cookie token once.
 func (s *Service) Login(ctx context.Context, email, password string) (string, Session, error) {
+	// No stored password can exceed the limit. Reject before the lookup, so the
+	// response time cannot reveal whether the account exists.
+	if len(password) > MaxPasswordBytes {
+		return "", Session{}, ErrInvalidCredentials
+	}
+
 	normalized, err := NormalizeEmail(email)
 	if err != nil {
 		if dummyErr := s.hasher.VerifyDummy(ctx, password); dummyErr != nil {
@@ -160,15 +166,19 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, Se
 	expiresAt := now.Add(SessionSlidingTTL)
 	absExpiresAt := now.Add(SessionMaxTTL)
 
+	var created bool
 	err = s.db.WithoutVenue(ctx, func(tx pgx.Tx) error {
-		_, execErr := tx.Exec(ctx,
-			"SELECT app_sys.create_owner_session($1, $2, $3, $4, $5)",
-			sessionID, ownerID, tokenHash, expiresAt, absExpiresAt,
-		)
-		return execErr
+		return tx.QueryRow(ctx,
+			"SELECT app_sys.create_owner_session($1, $2, $3, $4, $5, $6)",
+			sessionID, ownerID, passwordHash, tokenHash, expiresAt, absExpiresAt,
+		).Scan(&created)
 	})
 	if err != nil {
 		return "", Session{}, fmt.Errorf("auth: create session: %w", err)
+	}
+	if !created {
+		// The password was reset after it was verified above.
+		return "", Session{}, ErrInvalidCredentials
 	}
 
 	venueID, err := parseOptionalVenueID(venueStr)

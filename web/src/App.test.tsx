@@ -92,6 +92,53 @@ describe("S-01 Owner sign-in, venue onboarding, themes, and i18n", () => {
     expect(
       await screen.findByRole("heading", { name: "Owner sign in" }),
     ).toBeInTheDocument();
+    expect(fetchMock.mock.lastCall?.[0]).toBe("/api/v1/auth/logout");
+    expect(fetchMock.mock.lastCall?.[1]?.method).toBe("POST");
+  });
+
+  it("keeps the owner signed in and reports the error when sign-out fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          owner: { id: "owner-1", email: "owner@bistro.pl" },
+          venue: null,
+        }),
+      )
+      .mockResolvedValueOnce(
+        jsonResponse(500, { error: "internal server error" }),
+      );
+
+    renderAt("/app");
+    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "You are still signed in",
+    );
+    expect(
+      screen.getByRole("heading", { name: "Create your isolated venue" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers a retry instead of /login when the session check fails", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(503, { error: "unavailable" }))
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          owner: { id: "owner-1", email: "owner@bistro.pl" },
+          venue: null,
+        }),
+      );
+
+    renderAt("/app");
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Create your isolated venue" }),
+    ).toBeInTheDocument();
   });
 
   it("shows inline errors for 401 and 429 login responses without clearing email", async () => {
@@ -128,11 +175,13 @@ describe("S-01 Owner sign-in, venue onboarding, themes, and i18n", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Too many sign-in attempts",
     );
+    expect(emailInput.value).toBe("owner@bistro.pl");
   });
 
   it("recovers from 409 Conflict during venue creation by refreshing /auth/me", async () => {
     const user = userEvent.setup();
-    vi.spyOn(globalThis, "fetch")
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(
         jsonResponse(200, {
           owner: { id: "owner-1", email: "owner@bistro.pl" },
@@ -162,12 +211,25 @@ describe("S-01 Owner sign-in, venue onboarding, themes, and i18n", () => {
     expect(
       await screen.findByRole("heading", { name: "Existing Bistro" }),
     ).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/auth/me",
+      "/api/v1/venue",
+      "/api/v1/auth/me",
+    ]);
   });
 
   it("renders /bar in Warm Dark default with no venue data and persists theme + EN/PL toggles", async () => {
     const user = userEvent.setup();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(401, { error: "authentication required" }),
+    // Even with a signed-in owner's cookie, /bar must not load venue data.
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(200, {
+        owner: { id: "owner-1", email: "owner@bistro.pl" },
+        venue: {
+          id: "venue-1",
+          name: "Secret Bistro",
+          created_at: "2026-12-30T00:00:00Z",
+        },
+      }),
     );
 
     renderAt("/bar");
@@ -178,6 +240,9 @@ describe("S-01 Owner sign-in, venue onboarding, themes, and i18n", () => {
     await waitFor(() => {
       expect(document.documentElement.dataset.theme).toBe("dark");
     });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Secret Bistro/)).not.toBeInTheDocument();
 
     // Toggle theme to light -> persisted in localStorage.
     await user.click(screen.getByRole("button", { name: "Switch color theme" }));

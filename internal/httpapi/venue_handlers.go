@@ -28,11 +28,7 @@ func (a *OwnerAPI) handleGetVenue(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotFound, "venue not found")
 			return
 		}
-		a.logger.Error("get venue failed",
-			"request_id", RequestID(r.Context()),
-			"err", err,
-		)
-		writeError(w, http.StatusInternalServerError, "internal server error")
+		a.writeInternalError(w, r, "get venue failed", err)
 		return
 	}
 
@@ -60,15 +56,11 @@ func (a *OwnerAPI) handleCreateVenue(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, venue.ErrInvalidName):
-			writeError(w, http.StatusBadRequest, "venue name must be between 1 and 120 characters")
+			writeError(w, http.StatusBadRequest, "venue name must be 1 to 120 characters without control characters")
 		case errors.Is(err, venue.ErrAlreadyExists):
 			writeError(w, http.StatusConflict, "owner already has a venue")
 		default:
-			a.logger.Error("create venue failed",
-				"request_id", RequestID(r.Context()),
-				"err", err,
-			)
-			writeError(w, http.StatusInternalServerError, "internal server error")
+			a.writeInternalError(w, r, "create venue failed", err)
 		}
 		return
 	}

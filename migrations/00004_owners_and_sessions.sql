@@ -170,34 +170,50 @@ ALTER FUNCTION app_sys.lookup_owner_by_email(text) OWNER TO app_definer;
 REVOKE ALL ON FUNCTION app_sys.lookup_owner_by_email(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app_sys.lookup_owner_by_email(text) TO app_user;
 
+-- Returns false without creating a session when the password hash the caller
+-- verified is no longer current. FOR SHARE serializes this check with
+-- reset_owner_password, so a login that is in flight during a reset can never
+-- leave a session behind.
 -- +goose StatementBegin
 CREATE FUNCTION app_sys.create_owner_session(
-    p_id                  uuid,
-    p_owner_id            uuid,
-    p_token_hash          bytea,
-    p_expires_at          timestamptz,
-    p_absolute_expires_at timestamptz
+    p_id                     uuid,
+    p_owner_id               uuid,
+    p_verified_password_hash text,
+    p_token_hash             bytea,
+    p_expires_at             timestamptz,
+    p_absolute_expires_at    timestamptz
 )
-    RETURNS void
+    RETURNS boolean
     LANGUAGE plpgsql
     VOLATILE
     SECURITY DEFINER
     SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
+    PERFORM 1
+       FROM public.owners
+      WHERE id = p_owner_id
+        AND password_hash = p_verified_password_hash
+        FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN false;
+    END IF;
+
     DELETE FROM public.owner_sessions
      WHERE owner_id = p_owner_id
        AND (expires_at <= pg_catalog.now() OR absolute_expires_at <= pg_catalog.now());
 
     INSERT INTO public.owner_sessions (id, owner_id, token_hash, expires_at, absolute_expires_at)
     VALUES (p_id, p_owner_id, p_token_hash, p_expires_at, p_absolute_expires_at);
+
+    RETURN true;
 END;
 $$;
 -- +goose StatementEnd
 
-ALTER FUNCTION app_sys.create_owner_session(uuid, uuid, bytea, timestamptz, timestamptz) OWNER TO app_definer;
-REVOKE ALL ON FUNCTION app_sys.create_owner_session(uuid, uuid, bytea, timestamptz, timestamptz) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app_sys.create_owner_session(uuid, uuid, bytea, timestamptz, timestamptz) TO app_user;
+ALTER FUNCTION app_sys.create_owner_session(uuid, uuid, text, bytea, timestamptz, timestamptz) OWNER TO app_definer;
+REVOKE ALL ON FUNCTION app_sys.create_owner_session(uuid, uuid, text, bytea, timestamptz, timestamptz) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app_sys.create_owner_session(uuid, uuid, text, bytea, timestamptz, timestamptz) TO app_user;
 
 -- +goose StatementBegin
 CREATE FUNCTION app_sys.authenticate_owner_session(p_token_hash bytea)
@@ -278,7 +294,7 @@ GRANT EXECUTE ON FUNCTION app_sys.revoke_owner_session(bytea) TO app_user;
 -- +goose Down
 DROP FUNCTION app_sys.revoke_owner_session(bytea);
 DROP FUNCTION app_sys.authenticate_owner_session(bytea);
-DROP FUNCTION app_sys.create_owner_session(uuid, uuid, bytea, timestamptz, timestamptz);
+DROP FUNCTION app_sys.create_owner_session(uuid, uuid, text, bytea, timestamptz, timestamptz);
 DROP FUNCTION app_sys.lookup_owner_by_email(text);
 DROP FUNCTION app_sys.reset_owner_password(text, text);
 DROP FUNCTION app_sys.create_owner(uuid, text, text);
