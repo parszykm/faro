@@ -1,10 +1,10 @@
 ---
 change_id: deploy-health-baseline
 title: Deployment and runtime health baseline
-status: impl_reviewed
+status: archived
 created: 2026-12-22
-updated: 2026-12-29
-archived_at: null
+updated: 2026-12-30
+archived_at: 2026-12-30T13:44:11Z
 ---
 
 ## Notes
