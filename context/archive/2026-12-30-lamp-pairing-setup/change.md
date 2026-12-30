@@ -1,10 +1,10 @@
 ---
 change_id: lamp-pairing-setup
 title: Lamp pairing via unguessable code and table assignment
-status: impl_reviewed
+status: archived
 created: 2026-12-30
 updated: 2026-12-30
-archived_at: null
+archived_at: 2026-12-30T15:59:20Z
 ---
 
 ## Notes
