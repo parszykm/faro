@@ -25,6 +25,9 @@ const (
 	// MaxDescriptionRunes bounds an optional lamp description in Unicode code points.
 	MaxDescriptionRunes = 200
 
+	zeroWidthJoiner        = '\u200d'
+	emojiVariationSelector = '\ufe0f'
+
 	sqlstateUniqueViolation = "23505"
 	nameUniqueConstraint    = "lamps_venue_id_name_key"
 )
@@ -70,15 +73,13 @@ func NewService(database *db.DB) *Service {
 	return &Service{db: database}
 }
 
-// NormalizeName NFC-normalizes raw, rejects control characters (including tabs
-// and newlines before whitespace collapsing), trims and collapses internal
-// spaces, and enforces the 1..40 Unicode code point limit.
+// NormalizeName cleans raw with normalizeText and enforces the 1..40 Unicode
+// code point limit. A name with nothing visible in it is rejected.
 func NormalizeName(raw string) (string, error) {
-	s := norm.NFC.String(raw)
-	if strings.ContainsFunc(s, unicode.IsControl) {
+	s, ok := normalizeText(raw)
+	if !ok {
 		return "", ErrInvalidName
 	}
-	s = strings.Join(strings.Fields(s), " ")
 	n := utf8.RuneCountInString(s)
 	if n < MinNameRunes || n > MaxNameRunes {
 		return "", ErrInvalidName
@@ -86,22 +87,52 @@ func NormalizeName(raw string) (string, error) {
 	return s, nil
 }
 
-// NormalizeDescription NFC-normalizes raw, rejects control characters (before
-// whitespace collapsing), trims and collapses internal spaces, and enforces the
-// 200 code point limit. Empty or whitespace-only input returns ("", nil).
+// NormalizeDescription cleans raw with normalizeText and enforces the 200 code
+// point limit. Input with nothing visible in it returns ("", nil).
 func NormalizeDescription(raw string) (string, error) {
-	s := norm.NFC.String(raw)
-	if strings.ContainsFunc(s, unicode.IsControl) {
-		return "", ErrInvalidDescription
-	}
-	s = strings.Join(strings.Fields(s), " ")
-	if s == "" {
-		return "", nil
-	}
-	if utf8.RuneCountInString(s) > MaxDescriptionRunes {
+	s, ok := normalizeText(raw)
+	if !ok || utf8.RuneCountInString(s) > MaxDescriptionRunes {
 		return "", ErrInvalidDescription
 	}
 	return s, nil
+}
+
+// normalizeText rejects control characters (including tabs and newlines, before
+// whitespace is collapsed), removes invisible format characters, NFC-normalizes,
+// and trims and collapses whitespace. Two texts that look the same must compare
+// equal, or the bar could show two identical tables.
+func normalizeText(raw string) (string, bool) {
+	if strings.ContainsFunc(raw, unicode.IsControl) {
+		return "", false
+	}
+	s := norm.NFC.String(stripInvisible(raw))
+	return strings.Join(strings.Fields(s), " "), true
+}
+
+// stripInvisible removes Unicode format characters (zero-width spaces, bidi
+// marks, soft hyphens). It keeps a zero-width joiner only inside an emoji
+// sequence, where it changes what is displayed.
+func stripInvisible(raw string) string {
+	runes := []rune(raw)
+	out := make([]rune, 0, len(runes))
+	for i, r := range runes {
+		if unicode.Is(unicode.Cf, r) {
+			insideEmoji := r == zeroWidthJoiner &&
+				len(out) > 0 && isEmojiPart(out[len(out)-1]) &&
+				i+1 < len(runes) && unicode.Is(unicode.So, runes[i+1])
+			if !insideEmoji {
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return string(out)
+}
+
+// isEmojiPart reports whether r can precede a joiner in an emoji sequence: a
+// symbol, a skin tone modifier, or the emoji variation selector.
+func isEmojiPart(r rune) bool {
+	return unicode.In(r, unicode.So, unicode.Sk) || r == emojiVariationSelector
 }
 
 // Pair assigns an unpaired lamp identified by rawCode to venueID inside a

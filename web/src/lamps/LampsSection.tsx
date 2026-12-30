@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, fetchLamps, type LampDTO } from "../api/client";
 import { useI18n } from "../i18n/I18nProvider";
 import { PairLampDialog } from "./PairLampDialog";
@@ -27,21 +27,41 @@ export function LampsSection({
   const [manualOpen, setManualOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
 
-  const loadLamps = useCallback(async () => {
-    try {
-      const list = await fetchLamps();
-      setLamps(list);
-      setStatus("ready");
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        await onUnauthorized();
-        return;
+  // Only the newest list request may change the list. An older response could
+  // predate a pairing and drop the new lamp.
+  const latestRequest = useRef(0);
+  // True once the list holds a complete server response for this venue.
+  const listLoaded = useRef(false);
+
+  const loadLamps = useCallback(
+    async ({ keepListOnError = false } = {}) => {
+      const request = ++latestRequest.current;
+      try {
+        const list = await fetchLamps();
+        if (request !== latestRequest.current) {
+          return;
+        }
+        listLoaded.current = true;
+        setLamps(list);
+        setStatus("ready");
+      } catch (err) {
+        if (request !== latestRequest.current) {
+          return;
+        }
+        if (err instanceof ApiError && err.status === 401) {
+          await onUnauthorized();
+          return;
+        }
+        if (!(keepListOnError && listLoaded.current)) {
+          setStatus("error");
+        }
       }
-      setStatus("error");
-    }
-  }, [onUnauthorized]);
+    },
+    [onUnauthorized],
+  );
 
   useEffect(() => {
+    listLoaded.current = false;
     setStatus("loading");
     setHighlightedId(null);
     void loadLamps();
@@ -80,7 +100,12 @@ export function LampsSection({
       }
       return [...prev, created];
     });
-    setStatus("ready");
+    // Without a complete list, showing only the new lamp would make the others
+    // look gone, so wait for the reload.
+    if (!listLoaded.current) {
+      setStatus("loading");
+    }
+    void loadLamps({ keepListOnError: true });
     setHighlightedId(created.id);
     setManualOpen(false);
     if (pairIntent !== null) {

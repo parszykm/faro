@@ -205,3 +205,40 @@ func TestNormalizeDescription(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalize_InvisibleCharacters(t *testing.T) {
+	const family = "\U0001F468\u200D\U0001F469\u200D\U0001F467"
+	for _, tc := range []struct {
+		name, raw, want string
+	}{
+		{"trailing_zero_width_space", "Stolik 5\u200b", "Stolik 5"},
+		{"bidi_override", "\u202eStolik 5", "Stolik 5"},
+		{"byte_order_mark", "\ufeffStolik 5", "Stolik 5"},
+		{"soft_hyphen", "Sto\u00adlik 5", "Stolik 5"},
+		{"trailing_joiner", "Stolik 5\u200d", "Stolik 5"},
+		{"joiner_between_letters", "Sto\u200dlik 5", "Stolik 5"},
+		{"hidden_between_base_and_accent", "Ogro\u200b\u0301dek", "Ogr\u00f3dek"},
+		{"hidden_between_spaces", "Stolik \u200b 5", "Stolik 5"},
+		{"emoji_joiner_kept", family, family},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := NormalizeName(tc.raw)
+			if err != nil || got != tc.want {
+				t.Errorf("NormalizeName(%+q) = (%+q, %v), want %+q", tc.raw, got, err, tc.want)
+			}
+			got, err = NormalizeDescription(tc.raw)
+			if err != nil || got != tc.want {
+				t.Errorf("NormalizeDescription(%+q) = (%+q, %v), want %+q", tc.raw, got, err, tc.want)
+			}
+		})
+	}
+
+	for _, raw := range []string{"\u200b", " \u200b\u200d ", "\u2060"} {
+		if _, err := NormalizeName(raw); !errors.Is(err, ErrInvalidName) {
+			t.Errorf("NormalizeName(%+q) error = %v, want ErrInvalidName", raw, err)
+		}
+		if got, err := NormalizeDescription(raw); err != nil || got != "" {
+			t.Errorf("NormalizeDescription(%+q) = (%+q, %v), want empty", raw, got, err)
+		}
+	}
+}

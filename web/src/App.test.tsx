@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -645,5 +645,143 @@ describe("S-02 Lamp list, pairing dialog, and /pair#CODE link flow", () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => url === "/api/v1/lamps").length,
     ).toBe(2);
+  });
+
+  const lamp = (id: string, name: string) => ({
+    id,
+    name,
+    description: "",
+    pairing_code: "7K3M-Q9TX",
+    paired_at: "2026-12-30T10:00:00Z",
+  });
+
+  async function submitPairing(
+    user: ReturnType<typeof userEvent.setup>,
+    name: string,
+  ) {
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Table name"), name);
+    await user.click(within(dialog).getByRole("button", { name: "Pair lamp" }));
+  }
+
+  function deferredResponse() {
+    let resolve!: (resp: Response) => void;
+    const promise = new Promise<Response>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  }
+
+  it("keeps the new lamp when an older list request finishes after pairing", async () => {
+    const user = userEvent.setup();
+    const slowList = deferredResponse();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, ownerWithVenue))
+      .mockReturnValueOnce(slowList.promise)
+      .mockResolvedValueOnce(jsonResponse(201, lamp("lamp-5", "Stolik 5")))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          lamps: [lamp("lamp-bar", "Bar"), lamp("lamp-5", "Stolik 5")],
+        }),
+      );
+
+    renderAt("/pair#7K3M-Q9TX");
+    await submitPairing(user, "Stolik 5");
+    expect(await screen.findByText("Stolik 5")).toBeInTheDocument();
+
+    await act(async () => {
+      slowList.resolve(jsonResponse(200, { lamps: [lamp("lamp-bar", "Bar")] }));
+    });
+    expect(screen.getByText("Stolik 5")).toBeInTheDocument();
+    expect(screen.getByText("Bar")).toBeInTheDocument();
+  });
+
+  it("reloads the full list when pairing succeeds after a failed list request", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, ownerWithVenue))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "db asleep" }))
+      .mockResolvedValueOnce(jsonResponse(201, lamp("lamp-5", "Stolik 5")))
+      .mockResolvedValueOnce(
+        jsonResponse(200, {
+          lamps: [lamp("lamp-bar", "Bar"), lamp("lamp-5", "Stolik 5")],
+        }),
+      );
+
+    renderAt("/pair#7K3M-Q9TX");
+    await screen.findByText(/Could not load your lamps/);
+    await submitPairing(user, "Stolik 5");
+
+    expect(await screen.findByText("Bar")).toBeInTheDocument();
+    expect(screen.getByText("Stolik 5")).toBeInTheDocument();
+  });
+
+  it("never shows a partial list when the list fails both before and after pairing", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, ownerWithVenue))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "db asleep" }))
+      .mockResolvedValueOnce(jsonResponse(201, lamp("lamp-5", "Stolik 5")))
+      .mockResolvedValueOnce(jsonResponse(503, { error: "db asleep" }));
+
+    renderAt("/pair#7K3M-Q9TX");
+    await screen.findByText(/Could not load your lamps/);
+    await submitPairing(user, "Stolik 5");
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    expect(
+      await screen.findByText(/Could not load your lamps/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("list")).not.toBeInTheDocument();
+  });
+
+  it("can reopen the dialog after the browser force-closes it during a request that fails", async () => {
+    const user = userEvent.setup();
+    const slowPair = deferredResponse();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, ownerWithVenue))
+      .mockResolvedValueOnce(jsonResponse(200, { lamps: [] }))
+      .mockReturnValueOnce(slowPair.promise);
+
+    renderAt("/pair#7K3M-Q9TX");
+    await submitPairing(user, "Stolik 5");
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+
+    // The first Escape can be prevented; Chrome makes the second one final.
+    await act(async () => {
+      dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+    });
+    expect(dialog).toHaveAttribute("open");
+    await act(async () => {
+      dialog.dispatchEvent(new Event("cancel", { cancelable: false }));
+      dialog.close();
+    });
+    await act(async () => {
+      slowPair.resolve(
+        jsonResponse(404, { error: "x", code: "unknown_pairing_code" }),
+      );
+    });
+
+    await user.click(screen.getByRole("button", { name: "Pair lamp" }));
+    expect(dialog).toHaveAttribute("open");
+    expect(within(dialog).getByLabelText("Table name")).toBeEnabled();
+  });
+
+  it("focuses the first field the owner has to fill in", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(200, ownerWithVenue))
+      .mockResolvedValueOnce(jsonResponse(200, { lamps: [] }));
+
+    renderAt("/pair#7K3M-Q9TX");
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Table name")).toHaveFocus();
+
+    await user.click(within(dialog).getAllByRole("button", { name: "Cancel" })[0]);
+    await user.click(screen.getByRole("button", { name: "Pair lamp" }));
+    expect(within(dialog).getByLabelText("Pairing code or link")).toHaveFocus();
+    expect(within(dialog).getByLabelText("Pairing code or link")).toHaveValue("");
   });
 });

@@ -162,7 +162,7 @@ Add code handling, pairing and listing in `internal/lamp`, and the command that 
 
 **Contract**:
 
-- `NormalizeName`: NFC-normalize, trim, reject control characters (`unicode.IsControl`, checked before collapsing whitespace so `\t`, `\n`, and `\r` are rejected rather than collapsed), collapse internal spaces, require 1–40 code points. This makes `Stolik  5` equal to `Stolik 5`. Uses `golang.org/x/text/unicode/norm`, which becomes a direct dependency.
+- `NormalizeName`: NFC-normalize, trim, reject control characters (`unicode.IsControl`, checked before collapsing whitespace so `\t`, `\n`, and `\r` are rejected rather than collapsed), collapse internal spaces, require 1–40 code points. This makes `Stolik  5` equal to `Stolik 5`. Uses `golang.org/x/text/unicode/norm`, which becomes a direct dependency. Invisible format characters (`unicode.Cf`) are removed first, except a zero-width joiner inside an emoji (added after implementation review, F5).
 - `NormalizeDescription`: the same steps, at most 200 code points; empty means none.
 - `Pair(ctx, venueID, code, name, description) (Lamp, error)` calls `pair_lamp` and, on success, reads the lamp in the same transaction. Errors: `ErrUnknownCode`, `ErrPairedElsewhere`, `ErrNameTaken` (matched by constraint name, not only SQLSTATE), and `*AlreadyPairedError` carrying the current name.
 - `List(ctx, venueID) ([]Lamp, error)` returns the venue's lamps ordered by `name, id`, and an empty slice when there are none.
