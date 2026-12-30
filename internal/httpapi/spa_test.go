@@ -12,17 +12,20 @@ import (
 
 	"github.com/parszykm/faro/internal/auth"
 	"github.com/parszykm/faro/internal/httpapi"
+	"github.com/parszykm/faro/internal/lamp"
 	"github.com/parszykm/faro/internal/sseprobe"
 	"github.com/parszykm/faro/internal/venue"
 )
 
 func newTestSPAHandler(spaFS fstest.MapFS, probe *sseprobe.Probe) http.Handler {
 	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
-		Auth:    auth.NewService(nil),
-		Venues:  venue.NewService(nil),
-		Limiter: auth.NewLoginLimiter(auth.LoginLimiterConfig{}),
-		Logger:  slog.New(slog.DiscardHandler),
-		SPA:     spaFS,
+		Auth:           auth.NewService(nil),
+		Venues:         venue.NewService(nil),
+		Lamps:          lamp.NewService(nil),
+		Limiter:        auth.NewLoginLimiter(auth.LoginLimiterConfig{}),
+		PairingLimiter: auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
+		Logger:         slog.New(slog.DiscardHandler),
+		SPA:            spaFS,
 	})
 	return httpapi.NewRouter(httpapi.Config{
 		Pinger:  stubPinger{},

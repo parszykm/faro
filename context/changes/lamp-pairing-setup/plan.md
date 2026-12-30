@@ -413,24 +413,24 @@ A venue has tens of lamps, so the list needs no pagination. The unique index on 
 
 #### Automated
 
-- [x] 2.1 Unit tests cover code normalization, formatting, secret hashing, and name and description limits
-- [x] 2.2 Service, registration and CLI integration tests pass, including rollback of a failed batch
-- [x] 2.3 Linting passes
+- [x] 2.1 Unit tests cover code normalization, formatting, secret hashing, and name and description limits — 75ddf49
+- [x] 2.2 Service, registration and CLI integration tests pass, including rollback of a failed batch — 75ddf49
+- [x] 2.3 Linting passes — 75ddf49
 
 #### Manual
 
-- [x] 2.4 CLI prints three codes, links and secrets that are easy to copy
+- [x] 2.4 CLI prints three codes, links and secrets that are easy to copy — 75ddf49
 
 ### Phase 3: Lamp API & Failed-Attempt Limit
 
 #### Automated
 
-- [ ] 3.1 API, limiter and isolation tests pass with the race detector
-- [ ] 3.2 Linting passes
+- [x] 3.1 API, limiter and isolation tests pass with the race detector
+- [x] 3.2 Linting passes
 
 #### Manual
 
-- [ ] 3.3 Pairing through the running server returns 201, and repeating it returns 409 with the current table name
+- [x] 3.3 Pairing through the running server returns 201, and repeating it returns 409 with the current table name
 
 ### Phase 4: Lamps Screen, Pairing Link & Documentation
 

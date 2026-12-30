@@ -13,7 +13,9 @@ import (
 const maxJSONBodyBytes = 16 << 10 // 16 KiB
 
 type errorResponse struct {
-	Error string `json:"error"`
+	Error    string `json:"error"`
+	Code     string `json:"code,omitempty"`
+	LampName string `json:"lamp_name,omitempty"`
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {
@@ -26,6 +28,14 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, errorResponse{Error: msg})
+}
+
+func writeCodedError(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, errorResponse{Error: msg, Code: code})
+}
+
+func writeLampError(w http.ResponseWriter, status int, code, msg, lampName string) {
+	writeJSON(w, status, errorResponse{Error: msg, Code: code, LampName: lampName})
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {

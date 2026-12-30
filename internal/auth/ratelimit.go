@@ -18,6 +18,12 @@ const (
 	DefaultPairRefill           = 12 * time.Second
 	DefaultEmailBurst           = 50
 	DefaultEmailRefill          = 2 * time.Second
+
+	// DefaultAttemptLimiterCapacity, DefaultAttemptBurst, and DefaultAttemptRefill
+	// configure the per-owner failed-attempt limiter for lamp pairing.
+	DefaultAttemptLimiterCapacity = 4096
+	DefaultAttemptBurst           = 10
+	DefaultAttemptRefill          = 30 * time.Second
 )
 
 // LoginLimiterConfig configures LoginLimiter. Zero values use defaults.
@@ -178,4 +184,68 @@ func (c *bucketLRU) getOrCreate(key string, now time.Time) *tokenBucket {
 	elem := c.order.PushFront(b)
 	c.entries[key] = elem
 	return b
+}
+
+// AttemptLimiterConfig configures AttemptLimiter. Zero values use defaults.
+type AttemptLimiterConfig struct {
+	MaxEntries int
+	Burst      int
+	Refill     time.Duration
+	Now        func() time.Time
+}
+
+// AttemptLimiter applies a single-key token bucket with reserve-then-refund
+// semantics so parallel requests cannot exceed the burst while successful or
+// non-guessing outcomes return their reserved token.
+type AttemptLimiter struct {
+	mu  sync.Mutex
+	now func() time.Time
+	lru *bucketLRU
+}
+
+// NewAttemptLimiter constructs an AttemptLimiter with bounded LRU state.
+func NewAttemptLimiter(cfg AttemptLimiterConfig) *AttemptLimiter {
+	nowFn := cfg.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	return &AttemptLimiter{
+		now: nowFn,
+		lru: newBucketLRU(
+			positiveOr(cfg.MaxEntries, DefaultAttemptLimiterCapacity),
+			float64(positiveOr(cfg.Burst, DefaultAttemptBurst)),
+			positiveOr(cfg.Refill, DefaultAttemptRefill),
+		),
+	}
+}
+
+// Reserve attempts to take one token for key before performing a lookup.
+// When denied, retryAfter is the minimum duration until a token refills.
+func (l *AttemptLimiter) Reserve(key string) (allowed bool, retryAfter time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	now := l.now()
+	b := l.lru.getOrCreate(key, now)
+	if wait := l.lru.wait(b); wait > 0 {
+		return false, wait
+	}
+	b.tokens--
+	return true, 0
+}
+
+// Refund returns one previously reserved token for key, capped at the burst.
+// If key is absent (for example, evicted while a request was in flight), Refund
+// is a no-op so it never inserts a new bucket or evicts another active key.
+func (l *AttemptLimiter) Refund(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	elem, ok := l.lru.entries[key]
+	if !ok {
+		return
+	}
+	b := elem.Value.(*tokenBucket)
+	b.refill(l.now(), l.lru.burst, l.lru.refillInterval)
+	b.tokens = math.Min(l.lru.burst, b.tokens+1)
 }

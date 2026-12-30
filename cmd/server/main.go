@@ -25,6 +25,7 @@ import (
 	"github.com/parszykm/faro/internal/auth"
 	"github.com/parszykm/faro/internal/db"
 	"github.com/parszykm/faro/internal/httpapi"
+	"github.com/parszykm/faro/internal/lamp"
 	"github.com/parszykm/faro/internal/sseprobe"
 	"github.com/parszykm/faro/internal/venue"
 	"github.com/parszykm/faro/internal/webui"
@@ -109,11 +110,15 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 
 	authSvc := auth.NewService(database)
 	venueSvc := venue.NewService(database)
+	lampSvc := lamp.NewService(database)
 	loginLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{})
+	pairingLimiter := auth.NewAttemptLimiter(auth.AttemptLimiterConfig{})
 	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
 		Auth:            authSvc,
 		Venues:          venueSvc,
+		Lamps:           lampSvc,
 		Limiter:         loginLimiter,
+		PairingLimiter:  pairingLimiter,
 		Logger:          logger,
 		CookieSecure:    cfg.cookieSecure,
 		TrustFlyHeaders: cfg.trustFlyHeaders,
