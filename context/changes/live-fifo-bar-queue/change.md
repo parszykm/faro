@@ -1,0 +1,12 @@
+---
+change_id: live-fifo-bar-queue
+title: Simulated lamp calls and live FIFO bar queue
+status: implementing
+created: 2026-12-31
+updated: 2026-12-31
+archived_at: null
+---
+
+## Notes
+
+Roadmap slice: S-03 (`context/foundation/roadmap.md`, North star). Prerequisites: S-02 (`lamp-pairing-setup`), F-02 (`deploy-health-baseline`).
