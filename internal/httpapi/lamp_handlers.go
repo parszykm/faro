@@ -2,9 +2,7 @@ package httpapi
 
 import (
 	"errors"
-	"math"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/parszykm/faro/internal/lamp"
@@ -22,6 +20,8 @@ type lampDTO struct {
 	Description string    `json:"description"`
 	PairingCode string    `json:"pairing_code"`
 	PairedAt    time.Time `json:"paired_at"`
+	// ActiveCallAt is null while the lamp is idle.
+	ActiveCallAt *time.Time `json:"active_call_at"`
 }
 
 type listLampsResponse struct {
@@ -29,12 +29,18 @@ type listLampsResponse struct {
 }
 
 func toLampDTO(l lamp.Lamp) lampDTO {
+	var activeCallAt *time.Time
+	if l.ActiveCallAt != nil {
+		t := jsTime(*l.ActiveCallAt)
+		activeCallAt = &t
+	}
 	return lampDTO{
-		ID:          l.ID.String(),
-		Name:        l.Name,
-		Description: l.Description,
-		PairingCode: lamp.FormatPairingCode(l.PairingCode),
-		PairedAt:    l.PairedAt.UTC(),
+		ID:           l.ID.String(),
+		Name:         l.Name,
+		Description:  l.Description,
+		PairingCode:  lamp.FormatPairingCode(l.PairingCode),
+		PairedAt:     l.PairedAt.UTC(),
+		ActiveCallAt: activeCallAt,
 	}
 }
 
@@ -101,11 +107,7 @@ func (a *OwnerAPI) handlePairLamp(w http.ResponseWriter, r *http.Request) {
 	// burst; refund unless the outcome is unknown_code or paired_elsewhere.
 	ownerKey := sess.OwnerID.String()
 	if allowed, retryAfter := a.pairingLimiter.Reserve(ownerKey); !allowed {
-		secs := int(math.Ceil(retryAfter.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		setRetryAfter(w, retryAfter)
 		writeCodedError(w, http.StatusTooManyRequests, "too_many_attempts", "too many failed pairing attempts, please try again later")
 		return
 	}

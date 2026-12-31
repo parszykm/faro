@@ -548,26 +548,26 @@ Build the standalone local Lamp Simulator (`cmd/lampsim/`, `make sim`) completel
 
 #### Automated
 
-- [x] 2.1 All unit and PostgreSQL integration tests pass with `-race` (`make test`)
-- [x] 2.2 Short unit tests pass without DB (`make test-short`)
-- [x] 2.3 Formatting and vet pass (`make lint`)
+- [x] 2.1 All unit and PostgreSQL integration tests pass with `-race` (`make test`) — 1c82737
+- [x] 2.2 Short unit tests pass without DB (`make test-short`) — 1c82737
+- [x] 2.3 Formatting and vet pass (`make lint`) — 1c82737
 
 #### Manual
 
-- [x] 2.4 Review `internal/queue/service.go` and `internal/device/ratelimit.go` for post-commit publish and secret-free logging
+- [x] 2.4 Review `internal/queue/service.go` and `internal/device/ratelimit.go` for post-commit publish and secret-free logging — 1c82737
 
 ### Phase 3: HTTP API, SSE Streams, and `internal/sseprobe` Removal
 
 #### Automated
 
-- [ ] 3.1 Full Go suite passes with `-race` (`make test`)
-- [ ] 3.2 Managed Postgres verification passes (`make test-managed`)
-- [ ] 3.3 Lint and vet pass (`make lint`)
-- [ ] 3.4 No leftover `sseprobe` or `SSE_PROBE_TOKEN` references in Go code
+- [x] 3.1 Full Go suite passes with `-race` (`make test`)
+- [x] 3.2 Managed Postgres verification passes (`make test-managed`)
+- [x] 3.3 Lint and vet pass (`make lint`)
+- [x] 3.4 No leftover `sseprobe` or `SSE_PROBE_TOKEN` references in Go code
 
 #### Manual
 
-- [ ] 3.5 Verify live `/api/v1/bar/stream` (`event: queue` + 15 s `ping`) via local `bin/faro serve` and `curl`
+- [x] 3.5 Verify live `/api/v1/bar/stream` (`event: queue` + 15 s `ping`) via local `bin/faro serve` and `curl`
 
 ### Phase 4: Frontend — Bar Tablet Screen (`/bar`, `/bar/pair`) and Owner Console Tabs
 

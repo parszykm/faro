@@ -11,32 +11,35 @@ import (
 	"testing/fstest"
 
 	"github.com/parszykm/faro/internal/auth"
+	"github.com/parszykm/faro/internal/barauth"
+	"github.com/parszykm/faro/internal/device"
 	"github.com/parszykm/faro/internal/httpapi"
 	"github.com/parszykm/faro/internal/lamp"
-	"github.com/parszykm/faro/internal/sseprobe"
+	"github.com/parszykm/faro/internal/queue"
+	"github.com/parszykm/faro/internal/realtime"
 	"github.com/parszykm/faro/internal/venue"
 )
 
-func newTestSPAHandler(spaFS fstest.MapFS, probe *sseprobe.Probe) http.Handler {
+func newTestSPAHandler(spaFS fstest.MapFS) http.Handler {
 	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
-		Auth:           auth.NewService(nil),
-		Venues:         venue.NewService(nil),
-		Lamps:          lamp.NewService(nil),
-		Limiter:        auth.NewLoginLimiter(auth.LoginLimiterConfig{}),
-		PairingLimiter: auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
-		Logger:         slog.New(slog.DiscardHandler),
-		SPA:            spaFS,
+		Auth:              auth.NewService(nil),
+		Venues:            venue.NewService(nil),
+		Lamps:             lamp.NewService(nil),
+		Limiter:           auth.NewLoginLimiter(auth.LoginLimiterConfig{}),
+		PairingLimiter:    auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
+		BarAccess:         barauth.NewService(nil),
+		Queue:             queue.NewService(nil),
+		Hub:               realtime.NewHub(realtime.HubConfig{}),
+		DeviceLimiter:     device.NewLimiter(device.LimiterConfig{}),
+		BarPairingLimiter: auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
+		Logger:            slog.New(slog.DiscardHandler),
+		SPA:               spaFS,
 	})
 	return httpapi.NewRouter(httpapi.Config{
-		Pinger:  stubPinger{},
-		Version: "test-sha",
-		Logger:  slog.New(slog.DiscardHandler),
-		ExtraRoutes: func(mux *http.ServeMux) {
-			ownerAPI.Register(mux)
-			if probe != nil {
-				probe.Register(mux)
-			}
-		},
+		Pinger:      stubPinger{},
+		Version:     "test-sha",
+		Logger:      slog.New(slog.DiscardHandler),
+		ExtraRoutes: ownerAPI.Register,
 	})
 }
 
@@ -45,9 +48,9 @@ func TestSPA_RoutingAssetsAndAPIFallback(t *testing.T) {
 		"index.html":        {Data: []byte("<!doctype html><html><body>faro-spa</body></html>")},
 		"assets/app-123.js": {Data: []byte("console.log('faro');")},
 	}
-	h := newTestSPAHandler(spaFS, nil)
+	h := newTestSPAHandler(spaFS)
 
-	for _, path := range []string{"/", "/login", "/app", "/bar", "/unknown/client/route"} {
+	for _, path := range []string{"/", "/login", "/app", "/bar", "/bar/pair", "/unknown/client/route"} {
 		t.Run("fallback_"+path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, path, nil)
@@ -119,7 +122,7 @@ func TestSPA_RoutingAssetsAndAPIFallback(t *testing.T) {
 	})
 
 	t.Run("missing_index_html_returns_503", func(t *testing.T) {
-		emptyHandler := newTestSPAHandler(fstest.MapFS{".gitkeep": {Data: nil}}, nil)
+		emptyHandler := newTestSPAHandler(fstest.MapFS{".gitkeep": {Data: nil}})
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, "/login", nil)
 		emptyHandler.ServeHTTP(rec, req)
@@ -129,46 +132,28 @@ func TestSPA_RoutingAssetsAndAPIFallback(t *testing.T) {
 	})
 }
 
-func TestRouterComposition_WithSSEProbeNoConflict(t *testing.T) {
-	const token = "composition-test-token-0123456789-0123456789"
-	stopping := make(chan struct{})
-	probe, err := sseprobe.New(token, "test-sha", stopping)
-	if err != nil {
-		t.Fatalf("sseprobe.New: %v", err)
-	}
-
-	spaFS := fstest.MapFS{
-		"index.html": {Data: []byte("<html>spa</html>")},
-	}
+func TestRouterComposition_NoRouteConflicts(t *testing.T) {
 	// Must build without a ServeMux pattern-conflict panic.
-	h := newTestSPAHandler(spaFS, probe)
+	h := newTestSPAHandler(fstest.MapFS{"index.html": {Data: []byte("<html>spa</html>")}})
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 
-	// Health routes reach their own handlers, not the SPA fallback (also 200).
-	for _, path := range []string{"/healthz", "/readyz"} {
+	// These routes reach their own handlers, not the SPA fallback.
+	for path, want := range map[string]int{
+		"/healthz":             http.StatusOK,
+		"/readyz":              http.StatusOK,
+		"/api/v1/bar/queue":    http.StatusUnauthorized,
+		"/api/v1/bar/stream":   http.StatusUnauthorized,
+		"/api/v1/venue/stream": http.StatusUnauthorized,
+	} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {
 			t.Fatalf("GET %s: %v", path, err)
 		}
 		body, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK || !json.Valid(body) {
-			t.Fatalf("GET %s = %d %q, want 200 with a JSON body", path, resp.StatusCode, body)
+		if resp.StatusCode != want || !json.Valid(body) {
+			t.Errorf("GET %s = %d %q, want %d with a JSON body", path, resp.StatusCode, body, want)
 		}
-	}
-
-	// Probe page reaches sseprobe and preserves Referrer-Policy: no-referrer.
-	resp, err := http.Get(srv.URL + "/_probe/" + token + "/")
-	if err != nil {
-		t.Fatalf("GET probe page: %v", err)
-	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET probe page status = %d, want 200 (body=%q)", resp.StatusCode, string(body))
-	}
-	if got := resp.Header.Get("Referrer-Policy"); got != "no-referrer" {
-		t.Errorf("probe Referrer-Policy = %q, want no-referrer", got)
 	}
 }

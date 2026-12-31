@@ -6,20 +6,25 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/parszykm/faro/internal/db"
-	"github.com/parszykm/faro/internal/sseprobe"
+	"github.com/parszykm/faro/internal/queue"
 )
 
-const defaultHTTPAddr = ":8080"
+const (
+	defaultHTTPAddr = ":8080"
+
+	maxEscalationThreshold = 24 * time.Hour
+)
 
 type serveConfig struct {
 	databaseURL     string // app_user DSN (subject to forced RLS)
 	httpAddr        string
-	probeToken      string // enables the temporary SSE probe; removed in S-03
-	cookieSecure    bool   // Secure attribute on session cookies (default true)
-	trustFlyHeaders bool   // trust Fly-Client-IP for login rate limiting (default false)
-	publicOrigin    string // optional exact allowed Origin for CSRF checks
+	cookieSecure    bool          // Secure attribute on session cookies (default true)
+	trustFlyHeaders bool          // trust Fly-Client-IP for login rate limiting (default false)
+	publicOrigin    string        // optional exact allowed Origin for CSRF checks
+	escalation      time.Duration // wait after which a call is shown as urgent
 }
 
 func loadServeConfig() (serveConfig, error) {
@@ -34,12 +39,6 @@ func loadServeConfig() (serveConfig, error) {
 	if addr == "" {
 		addr = defaultHTTPAddr
 	}
-	probeToken := os.Getenv("SSE_PROBE_TOKEN")
-	if probeToken != "" {
-		if err := sseprobe.ValidateToken(probeToken); err != nil {
-			return serveConfig{}, fmt.Errorf("SSE_PROBE_TOKEN: %w", err)
-		}
-	}
 	cookieSecure, err := optionalBoolEnv("COOKIE_SECURE", true)
 	if err != nil {
 		return serveConfig{}, err
@@ -52,13 +51,17 @@ func loadServeConfig() (serveConfig, error) {
 	if err != nil {
 		return serveConfig{}, err
 	}
+	escalation, err := optionalSecondsEnv("ESCALATION_THRESHOLD_SECONDS", queue.DefaultEscalationThreshold, maxEscalationThreshold)
+	if err != nil {
+		return serveConfig{}, err
+	}
 	return serveConfig{
 		databaseURL:     dsn,
 		httpAddr:        addr,
-		probeToken:      probeToken,
 		cookieSecure:    cookieSecure,
 		trustFlyHeaders: trustFlyHeaders,
 		publicOrigin:    publicOrigin,
+		escalation:      escalation,
 	}, nil
 }
 
@@ -72,6 +75,20 @@ func optionalBoolEnv(name string, defaultVal bool) (bool, error) {
 		return false, fmt.Errorf("%s: invalid boolean value", name)
 	}
 	return v, nil
+}
+
+// optionalSecondsEnv reads a whole number of seconds between 1 and limit.
+func optionalSecondsEnv(name string, defaultVal, limit time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(name))
+	if raw == "" {
+		return defaultVal, nil
+	}
+	maxSecs := int(limit / time.Second)
+	secs, err := strconv.Atoi(raw)
+	if err != nil || secs < 1 || secs > maxSecs {
+		return 0, fmt.Errorf("%s: must be a whole number between 1 and %d", name, maxSecs)
+	}
+	return time.Duration(secs) * time.Second, nil
 }
 
 func optionalOriginEnv(name string) (string, error) {

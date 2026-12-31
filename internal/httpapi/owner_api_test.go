@@ -19,9 +19,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/parszykm/faro/internal/auth"
+	"github.com/parszykm/faro/internal/barauth"
 	"github.com/parszykm/faro/internal/dbtest"
+	"github.com/parszykm/faro/internal/device"
 	"github.com/parszykm/faro/internal/httpapi"
 	"github.com/parszykm/faro/internal/lamp"
+	"github.com/parszykm/faro/internal/queue"
+	"github.com/parszykm/faro/internal/realtime"
 	"github.com/parszykm/faro/internal/venue"
 )
 
@@ -30,6 +34,7 @@ type apiTestHarness struct {
 	srv     *httptest.Server
 	mig     *pgx.Conn
 	authSvc *auth.Service
+	stop    func() // closes the Stopping channel
 }
 
 func newAPITestHarness(t *testing.T, limiterCfg auth.LoginLimiterConfig) *apiTestHarness {
@@ -57,14 +62,23 @@ func newAPITestHarnessWith(
 	lampSvc := lamp.NewService(env.App)
 	limiter := auth.NewLoginLimiter(limiterCfg)
 	pairingLimiter := auth.NewAttemptLimiter(pairingLimiterCfg)
+	stopping := make(chan struct{})
+	stop := sync.OnceFunc(func() { close(stopping) })
 	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
-		Auth:           authSvc,
-		Venues:         venueSvc,
-		Lamps:          lampSvc,
-		Limiter:        limiter,
-		PairingLimiter: pairingLimiter,
-		Logger:         logger,
-		CookieSecure:   false, // httptest server runs plain HTTP
+		Auth:              authSvc,
+		Venues:            venueSvc,
+		Lamps:             lampSvc,
+		Limiter:           limiter,
+		PairingLimiter:    pairingLimiter,
+		BarAccess:         barauth.NewService(env.App),
+		Queue:             queue.NewService(env.App),
+		Hub:               realtime.NewHub(realtime.HubConfig{}),
+		DeviceLimiter:     device.NewLimiter(device.LimiterConfig{}),
+		BarPairingLimiter: auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
+		Stopping:          stopping,
+		TrustFlyHeaders:   true, // lets tests choose a client IP
+		Logger:            logger,
+		CookieSecure:      false, // httptest server runs plain HTTP
 	})
 	handler := httpapi.NewRouter(httpapi.Config{
 		Pinger:      env.App,
@@ -74,12 +88,14 @@ func newAPITestHarnessWith(
 	})
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
+	t.Cleanup(stop) // runs first: srv.Close waits for open streams
 
 	return &apiTestHarness{
 		env:     env,
 		srv:     srv,
 		mig:     mig,
 		authSvc: authSvc,
+		stop:    stop,
 	}
 }
 

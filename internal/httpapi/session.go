@@ -55,7 +55,10 @@ func (a *OwnerAPI) requireOwnerSession(next http.Handler) http.Handler {
 			return
 		}
 
-		sess, err := a.auth.Authenticate(r.Context(), cookie.Value)
+		// Stream routes have no request deadline, so limit the lookup here.
+		ctx, cancel := context.WithTimeout(r.Context(), a.requestTimeout)
+		sess, err := a.auth.Authenticate(ctx, cookie.Value)
+		cancel()
 		if err != nil {
 			if errors.Is(err, auth.ErrUnauthenticated) {
 				writeError(w, http.StatusUnauthorized, "authentication required")

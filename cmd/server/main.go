@@ -3,7 +3,7 @@
 // Usage:
 //
 //	faro [serve]   run the HTTP server (needs DATABASE_URL; HTTP_ADDR defaults to :8080)
-//	               SSE_PROBE_TOKEN enables the temporary SSE probe
+//	               ESCALATION_THRESHOLD_SECONDS overrides the 300 s urgent threshold
 //	faro migrate   apply embedded migrations (needs MIGRATION_DATABASE_URL)
 //	faro owner     operator owner management (needs MIGRATION_DATABASE_URL)
 //	faro lamp      operator lamp registration (needs MIGRATION_DATABASE_URL)
@@ -23,10 +23,13 @@ import (
 	"time"
 
 	"github.com/parszykm/faro/internal/auth"
+	"github.com/parszykm/faro/internal/barauth"
 	"github.com/parszykm/faro/internal/db"
+	"github.com/parszykm/faro/internal/device"
 	"github.com/parszykm/faro/internal/httpapi"
 	"github.com/parszykm/faro/internal/lamp"
-	"github.com/parszykm/faro/internal/sseprobe"
+	"github.com/parszykm/faro/internal/queue"
+	"github.com/parszykm/faro/internal/realtime"
 	"github.com/parszykm/faro/internal/venue"
 	"github.com/parszykm/faro/internal/webui"
 )
@@ -114,38 +117,30 @@ func runServe(ctx context.Context, stop context.CancelFunc, logger *slog.Logger)
 	loginLimiter := auth.NewLoginLimiter(auth.LoginLimiterConfig{})
 	pairingLimiter := auth.NewAttemptLimiter(auth.AttemptLimiterConfig{})
 	ownerAPI := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
-		Auth:            authSvc,
-		Venues:          venueSvc,
-		Lamps:           lampSvc,
-		Limiter:         loginLimiter,
-		PairingLimiter:  pairingLimiter,
-		Logger:          logger,
-		CookieSecure:    cfg.cookieSecure,
-		TrustFlyHeaders: cfg.trustFlyHeaders,
-		PublicOrigin:    cfg.publicOrigin,
-		SPA:             spaFS,
+		Auth:              authSvc,
+		Venues:            venueSvc,
+		Lamps:             lampSvc,
+		Limiter:           loginLimiter,
+		PairingLimiter:    pairingLimiter,
+		BarAccess:         barauth.NewService(database),
+		Queue:             queue.NewService(database, queue.WithEscalationThreshold(cfg.escalation)),
+		Hub:               realtime.NewHub(realtime.HubConfig{}),
+		DeviceLimiter:     device.NewLimiter(device.LimiterConfig{}),
+		BarPairingLimiter: auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
+		Stopping:          stopping,
+		Logger:            logger,
+		CookieSecure:      cfg.cookieSecure,
+		TrustFlyHeaders:   cfg.trustFlyHeaders,
+		PublicOrigin:      cfg.publicOrigin,
+		SPA:               spaFS,
 	})
 
-	var probe *sseprobe.Probe
-	if cfg.probeToken != "" {
-		probe, err = sseprobe.New(cfg.probeToken, version, stopping)
-		if err != nil {
-			return err
-		}
-		logger.Warn("sse probe enabled")
-	}
-
 	routerCfg := httpapi.Config{
-		Pinger:   database,
-		Version:  version,
-		Logger:   logger,
-		Stopping: stopping,
-		ExtraRoutes: func(mux *http.ServeMux) {
-			ownerAPI.Register(mux)
-			if probe != nil {
-				probe.Register(mux)
-			}
-		},
+		Pinger:      database,
+		Version:     version,
+		Logger:      logger,
+		Stopping:    stopping,
+		ExtraRoutes: ownerAPI.Register,
 	}
 	handler := httpapi.NewRouter(routerCfg)
 
