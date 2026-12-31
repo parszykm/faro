@@ -535,26 +535,26 @@ Build the standalone local Lamp Simulator (`cmd/lampsim/`, `make sim`) completel
 
 #### Automated
 
-- [x] 1.1 Migration applies cleanly to local dev DB (`make migrate`)
-- [x] 1.2 Catalog drift, round-trip migration, and new DB isolation tests pass with race detector (`make test`)
-- [x] 1.3 Managed non-superuser Postgres verification passes (`make test-managed`)
-- [x] 1.4 Go formatting and vet pass (`make lint`)
+- [x] 1.1 Migration applies cleanly to local dev DB (`make migrate`) — 3a85d49
+- [x] 1.2 Catalog drift, round-trip migration, and new DB isolation tests pass with race detector (`make test`) — 3a85d49
+- [x] 1.3 Managed non-superuser Postgres verification passes (`make test-managed`) — 3a85d49
+- [x] 1.4 Go formatting and vet pass (`make lint`) — 3a85d49
 
 #### Manual
 
-- [x] 1.5 Review `migrations/00006_live_queue_and_bar_access.sql` for RLS, secret exclusion, and backward compatibility
+- [x] 1.5 Review `migrations/00006_live_queue_and_bar_access.sql` for RLS, secret exclusion, and backward compatibility — 3a85d49
 
 ### Phase 2: Backend Domain Services (`barauth`, `queue`, `realtime`, `device`)
 
 #### Automated
 
-- [ ] 2.1 All unit and PostgreSQL integration tests pass with `-race` (`make test`)
-- [ ] 2.2 Short unit tests pass without DB (`make test-short`)
-- [ ] 2.3 Formatting and vet pass (`make lint`)
+- [x] 2.1 All unit and PostgreSQL integration tests pass with `-race` (`make test`)
+- [x] 2.2 Short unit tests pass without DB (`make test-short`)
+- [x] 2.3 Formatting and vet pass (`make lint`)
 
 #### Manual
 
-- [ ] 2.4 Review `internal/queue/service.go` and `internal/device/ratelimit.go` for post-commit publish and secret-free logging
+- [x] 2.4 Review `internal/queue/service.go` and `internal/device/ratelimit.go` for post-commit publish and secret-free logging
 
 ### Phase 3: HTTP API, SSE Streams, and `internal/sseprobe` Removal
 
