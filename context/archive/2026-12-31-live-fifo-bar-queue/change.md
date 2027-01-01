@@ -1,10 +1,10 @@
 ---
 change_id: live-fifo-bar-queue
 title: Simulated lamp calls and live FIFO bar queue
-status: impl_reviewed
+status: archived
 created: 2026-12-31
 updated: 2027-01-01
-archived_at: null
+archived_at: 2027-01-01T19:01:04Z
 ---
 
 ## Notes

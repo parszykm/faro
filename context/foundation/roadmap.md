@@ -3,7 +3,7 @@ project: "Faro"
 version: 1
 status: draft
 created: 2026-12-15
-updated: 2026-12-31
+updated: 2027-01-01
 prd_version: 1
 main_goal: quality
 top_blocker: skills
@@ -45,7 +45,7 @@ Restaurant guests ready for service struggle to catch staff attention, while bar
 | F-02 | deploy-health-baseline    | (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host, with the three-role model verified on the managed database and a live connection verified on a real tablet | F-01          | NFR (zero per-client deployment, browser support)                                                           | done     |
 | S-01 | owner-venue-onboarding    | Restaurant owner can sign in and create their single isolated venue with verified zero visibility into other restaurants                                                                                                             | F-01, F-02    | US-01, FR-001, FR-002, Access Control                                                                       | done     |
 | S-02 | lamp-pairing-setup        | Restaurant owner can pair a lamp via an unguessable pairing link or code with table name and description, enforcing at most one venue per lamp                                                                                       | S-01          | US-01, FR-004, Guardrail (one lamp per venue)                                                               | done        |
-| S-03 | live-fifo-bar-queue       | Bar staff on a venue-scoped bar tablet session can see simulated lamp calls (via the external device contract, rejecting unpaired lamps) live in strict FIFO order with deduplication, elapsed time, and fixed-threshold escalation  | S-02, F-02    | US-01, FR-007, FR-008, FR-009, Business Logic, Access Control, NFR (< 2 s live visibility, burst isolation) | in-progress |
+| S-03 | live-fifo-bar-queue       | Bar staff on a venue-scoped bar tablet session can see simulated lamp calls (via the external device contract, rejecting unpaired lamps) live in strict FIFO order with deduplication, elapsed time, and fixed-threshold escalation  | S-02, F-02    | US-01, FR-007, FR-008, FR-009, Business Logic, Access Control, NFR (< 2 s live visibility, burst isolation) | done     |
 | S-04 | bar-call-dismiss-undo     | Bar staff can mark a waiting lamp as handled to remove it from the active queue and recover from accidental taps via a brief Undo window that restores the original timestamp and FIFO position                                      | S-03          | US-01, FR-010, Business Logic, NFR (no long-term history retention)                                         | proposed |
 | S-05 | paired-lamp-management    | Restaurant owner can edit a paired lamp's name and description or unpair it with confirmation, automatically clearing any active call for that lamp                                                                                  | S-03          | US-01, FR-005, FR-006                                                                                       | proposed |
 
@@ -142,7 +142,7 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **Must verify:** the bar screen recovers by itself after a dropped connection, a `502`, and a tablet wake-up on real Android Chrome (deferred from F-02 when no Android device was available) and physical iPadOS Safari hardware; many lamps behind one IP are not rate-limited.
 - **Clean-up:** remove the temporary F-02 probe: `internal/sseprobe`, `SSE_PROBE_TOKEN`, and its runbook section.
 - **Risk:** Main end-to-end product loop and highest technical-learning surface (live delivery under 2 s p95, atomic FIFO deduplication, burst protection, and bar-tablet access without owner credentials); verifying it end-to-end on the deployed host proves the product works.
-- **Status:** in-progress
+- **Status:** done
 
 ### S-04: Bar call dismissal and brief Undo safety net
 
@@ -215,3 +215,4 @@ Foundations below assume these are present and do NOT re-scaffold them.
 - **S-01: Restaurant owner can sign in and create their single isolated venue with verified zero visibility into other restaurants.** — Archived 2026-12-30 → `context/archive/2026-12-22-owner-venue-onboarding/`. Lesson: —.
 - **F-02: (foundation) Minimal deployable build, runtime health endpoint, and basic structured logging are live on the target host so real tablet browsers and external device calls can be verified continuously.** — Archived 2026-12-30 → `context/archive/2026-12-22-deploy-health-baseline/`. Lesson: —.
 - **S-02: Restaurant owner can pair a lamp via an unguessable pairing link or code with table name and description, enforcing at most one venue per lamp.** — Archived 2026-12-30 → `context/archive/2026-12-30-lamp-pairing-setup/`. Lesson: —.
+- **S-03: Bar staff on a venue-scoped bar tablet session can see simulated lamp calls (via the external device contract, rejecting unpaired lamps) live in strict FIFO order with deduplication, elapsed time, and fixed-threshold escalation.** — Archived 2027-01-01 → `context/archive/2026-12-31-live-fifo-bar-queue/`. Lesson: —.
