@@ -12,9 +12,18 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/parszykm/faro/internal/auth"
+	"github.com/parszykm/faro/internal/barauth"
 	"github.com/parszykm/faro/internal/db"
+	"github.com/parszykm/faro/internal/dbtest"
+	"github.com/parszykm/faro/internal/device"
 	"github.com/parszykm/faro/internal/httpapi"
-	"github.com/parszykm/faro/internal/sseprobe"
+	"github.com/parszykm/faro/internal/lamp"
+	"github.com/parszykm/faro/internal/queue"
+	"github.com/parszykm/faro/internal/realtime"
+	"github.com/parszykm/faro/internal/venue"
 )
 
 func TestLoadConfig_ValidationAndRedaction(t *testing.T) {
@@ -108,6 +117,26 @@ func TestLoadConfig_ValidationAndRedaction(t *testing.T) {
 		}
 	})
 
+	t.Run("escalation_threshold", func(t *testing.T) {
+		t.Setenv("DATABASE_URL", "postgres://app_user@127.0.0.1:54329/faro?sslmode=disable")
+		for raw, want := range map[string]time.Duration{
+			"": 5 * time.Minute, "10": 10 * time.Second, "86400": 24 * time.Hour,
+			"0": 0, "-5": 0, "86401": 0, "1.5": 0, "5m": 0, "99999999999999999999": 0, // 0: rejected
+		} {
+			t.Setenv("ESCALATION_THRESHOLD_SECONDS", raw)
+			cfg, err := loadServeConfig()
+			if want == 0 {
+				if err == nil || !strings.Contains(err.Error(), "ESCALATION_THRESHOLD_SECONDS") {
+					t.Errorf("%q: error = %v, want error naming the variable", raw, err)
+				}
+				continue
+			}
+			if err != nil || cfg.escalation != want {
+				t.Errorf("%q: escalation = %v, error = %v, want %v", raw, cfg.escalation, err, want)
+			}
+		}
+	})
+
 	t.Run("invalid_public_origin", func(t *testing.T) {
 		t.Setenv("DATABASE_URL", "postgres://app_user@127.0.0.1:54329/faro?sslmode=disable")
 		for _, bad := range []string{
@@ -125,69 +154,86 @@ func TestLoadConfig_ValidationAndRedaction(t *testing.T) {
 	})
 }
 
-func TestServe_RefusesShortProbeToken(t *testing.T) {
-	const short = "short-probe-token"
-	t.Setenv("DATABASE_URL", "postgres://app_user@127.0.0.1:1/faro?sslmode=disable")
-	t.Setenv("SSE_PROBE_TOKEN", short)
-	err := run(context.Background(), func() {}, []string{"serve"}, slog.New(slog.DiscardHandler))
-	if err == nil || !strings.Contains(err.Error(), "SSE_PROBE_TOKEN") {
-		t.Fatalf("error = %v, want error naming SSE_PROBE_TOKEN", err)
-	}
-	if strings.Contains(err.Error(), short) {
-		t.Fatalf("error leaked token: %v", err)
-	}
-}
-
-type noopPinger struct{}
-
-func (noopPinger) Ping(context.Context) error { return nil }
-
 func TestServeHTTP_ShutdownWithOpenStream(t *testing.T) {
-	stopping := make(chan struct{})
-	var stopOnce sync.Once
-	signalStopping := func() { stopOnce.Do(func() { close(stopping) }) }
+	env := dbtest.New(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-	const token = "shutdown-test-token-0123456789-0123456789"
-	probe, err := sseprobe.New(token, "test-sha", stopping)
+	// A paired bar tablet with a real session.
+	migrator, err := pgx.Connect(ctx, env.MigratorDSN)
 	if err != nil {
-		t.Fatalf("sseprobe.New: %v", err)
+		t.Fatalf("connect migrator: %v", err)
 	}
+	defer migrator.Close(context.Background())
+	owner, err := auth.CreateOwner(ctx, migrator, "shutdown@faro.test", "strong-password-123")
+	if err != nil {
+		t.Fatalf("create owner: %v", err)
+	}
+	v, err := venue.NewService(env.App).Create(ctx, owner, "Shutdown")
+	if err != nil {
+		t.Fatalf("create venue: %v", err)
+	}
+	barAccess := barauth.NewService(env.App)
+	code, err := barAccess.CreatePairingCode(ctx, v.ID, "")
+	if err != nil {
+		t.Fatalf("create pairing code: %v", err)
+	}
+	sess, err := barAccess.ExchangePairingCode(ctx, code.Code)
+	if err != nil {
+		t.Fatalf("exchange pairing code: %v", err)
+	}
+
+	stopping := make(chan struct{})
+	signalStopping := sync.OnceFunc(func() { close(stopping) })
 	logger := slog.New(slog.DiscardHandler)
+	api := httpapi.NewOwnerAPI(httpapi.OwnerAPIConfig{
+		Auth:              auth.NewService(env.App),
+		Venues:            venue.NewService(env.App),
+		Lamps:             lamp.NewService(env.App),
+		Limiter:           auth.NewLoginLimiter(auth.LoginLimiterConfig{}),
+		PairingLimiter:    auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
+		BarAccess:         barAccess,
+		Queue:             queue.NewService(env.App),
+		Hub:               realtime.NewHub(realtime.HubConfig{}),
+		DeviceLimiter:     device.NewLimiter(device.LimiterConfig{}),
+		BarPairingLimiter: auth.NewAttemptLimiter(auth.AttemptLimiterConfig{}),
+		Stopping:          stopping,
+		Logger:            logger,
+	})
 	handler := httpapi.NewRouter(httpapi.Config{
-		Pinger:      noopPinger{},
+		Pinger:      env.App,
 		Version:     "test-sha",
 		Logger:      logger,
 		Stopping:    stopping,
-		ExtraRoutes: probe.Register,
+		ExtraRoutes: api.Register,
 	})
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	done := make(chan error, 1)
 	go func() {
 		done <- serveHTTP(ctx, cancel, ln, handler, logger, signalStopping)
 	}()
 
-	resp, err := http.Get("http://" + ln.Addr().String() + "/_probe/" + token + "/stream")
+	req, err := http.NewRequest(http.MethodGet, "http://"+ln.Addr().String()+"/api/v1/bar/stream", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	req.AddCookie(&http.Cookie{Name: "faro_bar_session", Value: sess.Token})
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("GET stream: %v", err)
 	}
 	defer resp.Body.Close()
 
 	scanner := bufio.NewScanner(resp.Body)
-	if !scanner.Scan() || scanner.Text() != "event: state" {
-		t.Fatalf("first line = %q (err=%v), want %q", scanner.Text(), scanner.Err(), "event: state")
+	if !scanner.Scan() || scanner.Text() != "event: queue" {
+		t.Fatalf("status %d, first line = %q (err=%v), want %q", resp.StatusCode, scanner.Text(), scanner.Err(), "event: queue")
 	}
 
-	start := time.Now()
 	cancel()
-
 	select {
 	case err := <-done:
 		if err != nil {
@@ -195,8 +241,5 @@ func TestServeHTTP_ShutdownWithOpenStream(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("serveHTTP did not shut down within 1s with an open stream")
-	}
-	if elapsed := time.Since(start); elapsed > time.Second {
-		t.Fatalf("shutdown took %v, want <= 1s", elapsed)
 	}
 }

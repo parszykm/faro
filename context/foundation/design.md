@@ -36,7 +36,7 @@ Faro takes its visual identity from a warm lighthouse beacon: calm, uncluttered,
 | `--f-muted` | `#A8A095` | Secondary descriptions, metadata labels |
 | `--f-amber` | `#E59A3C` | Brand beacon accent, normal waiting status, primary CTA |
 | `--f-amber-bg` | `rgba(229, 154, 60, 0.14)` | Normal waiting pill & `#1` accent tint |
-| `--f-coral` | `#F06458` | Escalated urgency state (wait time ≥ fixed threshold) & destructive unpair |
+| `--f-coral` | `#F06458` | Escalated urgency state (wait time ≥ 5 min by default) & destructive unpair |
 | `--f-coral-bg` | `rgba(232, 86, 74, 0.16)` | Escalated queue row surface tint |
 | `--f-coral-border` | `rgba(240, 100, 88, 0.65)` | Escalated row border & left accent bar |
 | `--f-sage` | `#4CAF7D` | Live connection indicator & handled confirmation dot |
@@ -79,7 +79,7 @@ Faro takes its visual identity from a warm lighthouse beacon: calm, uncluttered,
 - Unauthenticated requests to `/app` or `/bar` redirect cleanly to sign-in or bar-pairing instructions without leaking venue metadata.
 
 ### 4.2 Owner Console — Lamps Management (`S-02`, `S-05`)
-- **Header:** Faro mark, Venue name, Theme/Language toggles, Sign out. Section tabs (`Paired Lamps`, `Bar Tablet Access`, `Lamp Simulator`) are introduced in `S-03` once those surfaces exist.
+- **Header:** Faro mark, Venue name, Theme/Language toggles, Sign out. Two section tabs: `Paired Lamps` and `Bar Tablet Access` (`S-03`). The lamp simulator is a separate local tool (§4.5), not a tab.
 - **Lamps List (`S-02` + `S-03`/`S-05`):** Clean list sorted in natural name order (`Bar`, `Stolik 2`, `Stolik 10`) showing Table name, optional description, and full factory pairing code (`XXXX-XXXX`, monospace), highlighting a newly paired lamp. Live status badges (`Idle` / `Calling now`) arrive in `S-03`, and `Edit` / `Unpair` actions arrive in `S-05`.
 - **Pair Lamp modal (`FR-004`):** Native `<dialog>` opened from the console or via `/pair#XXXX-XXXX` (preserving the code across sign-in and first-time venue onboarding). Single input accepting either a pasted pairing URL on any host or an 8-character Crockford base32 code (no camera scanner in MVP), plus `Table Name` (required, 1–40 chars, noting that names cannot be changed until `S-05`) and `Description` (optional, up to 200 chars). Surfaces specific EN/PL errors for invalid input, unknown code, lamp paired to another venue (`409`, leaking no details), lamp already paired in this venue (`409`, naming its current table and refreshing the list), duplicate table name (`409`), and rate-limited guessing (`429`).
 - **Edit Lamp modal (`FR-005`, `S-05`):** Strictly scoped to `Table Name` and `Description`.
@@ -95,12 +95,13 @@ Faro takes its visual identity from a warm lighthouse beacon: calm, uncluttered,
   - Sorted strictly oldest-first (`#1` at top).
   - `#1` row is visually promoted (taller padding, highlighted warm amber rank badge, `Next up` pill) so staff immediately know which table has priority.
   - Each row displays: FIFO rank (`#1`, `#2`…), Table name, optional description, status pill (`Next up` / `Waiting` → `Urgent` past fixed threshold), live ticking elapsed timer (`MM:SS`), and right-aligned `✓ Handled` button.
-- **Escalation state (`FR-009`):** Crossing the fixed wait-time threshold transitions the row's left accent bar, tint, border, timer, and `✓ Handled` CTA to warm coral-red with an `Urgent` badge.
+- **Escalation state (`FR-009`):** Crossing the fixed wait-time threshold (5 minutes by default) transitions the row's left accent bar, tint, border, timer, and `✓ Handled` CTA to warm coral-red with an `Urgent` badge.
 - **Brief Undo Toast (`FR-010`):** Tapping `✓ Handled` removes the row immediately and displays a floating bottom banner (`"<Table> marked handled — Undo (Ns)"`) for the grace window. Tapping `Undo` restores the exact original timestamp and FIFO rank.
 - **Empty state:** Restful centered confirmation (`"All clear — no tables waiting"`).
 - **Connection drop state:** Live pill turns warm amber (`Reconnecting…`); on reconnect, the full queue snapshot refreshes automatically.
 
-### 4.5 Minimalist Lamp Simulator (`S-03`, `FR-007`)
-- Clean compact panel (accessible from Owner Console or side-by-side in testing) listing paired lamps with a `Press lamp` button invoking the exact external `POST /api/v1/device/call` contract.
-- Clicking an already-waiting lamp demonstrates deduplication (`202 Accepted` without duplicating rows or resetting elapsed time).
-- Includes a dedicated **`Trigger Unpaired Lamp`** control to verify `403` rejection of unknown/unpaired device identities without entering any venue queue.
+### 4.5 Standalone Lamp Simulator (`S-03`, `FR-007`)
+- Local development tool (`cmd/lampsim/`, `make sim`, `http://127.0.0.1:5179`), separate from the Owner Console and the production app. English only; follows the system light/dark setting with Warm Lighthouse tokens.
+- Lamps are added by pasting the output of `faro lamp create`, or one by one. Each card shows the pairing code, a link that opens pairing in the Owner Console, a large `Press Lamp` button, `Burst x5`, an optional press delay, and the last responses with their latency.
+- Every press invokes the exact external `POST /api/v1/device/call` contract. Pressing an already-waiting lamp demonstrates deduplication (`202 Accepted` without duplicating rows or resetting elapsed time).
+- An unpaired lamp shows `403`, and **`Add unknown lamp`** creates one Faro does not know, which shows `401`. Neither enters any venue queue.

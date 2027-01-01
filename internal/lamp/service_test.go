@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -152,6 +153,54 @@ func TestRegisterAndService_Integration(t *testing.T) {
 		}
 		if len(listB) != 1 || listB[0].ID != registered[2].ID {
 			t.Errorf("List venue B = %+v, want only lamp 2", listB)
+		}
+	})
+
+	t.Run("list_reports_active_calls_of_own_venue", func(t *testing.T) {
+		registered, err := Register(ctx, migrator, 2)
+		if err != nil {
+			t.Fatalf("Register: %v", err)
+		}
+		calling, err := lampSvc.Pair(ctx, venueA.ID, registered[0].PairingCode, "Calling", "")
+		if err != nil {
+			t.Fatalf("Pair: %v", err)
+		}
+		if _, err := lampSvc.Pair(ctx, venueB.ID, registered[1].PairingCode, "Calling", ""); err != nil {
+			t.Fatalf("Pair: %v", err)
+		}
+		// An older dismissed call must neither show nor duplicate the lamp.
+		calledAt := time.Now().UTC().Truncate(time.Microsecond)
+		if _, err := env.Admin.Exec(ctx, `
+			INSERT INTO public.active_calls (id, venue_id, lamp_id, called_at, dismissed_at) VALUES
+			    ($1, $3, $4, $5::timestamptz - interval '1 hour', $5::timestamptz - interval '50 minutes'),
+			    ($2, $3, $4, $5, NULL)`,
+			uuid.New(), uuid.New(), venueA.ID, calling.ID, calledAt); err != nil {
+			t.Fatalf("seed calls: %v", err)
+		}
+
+		listA, err := lampSvc.List(ctx, venueA.ID)
+		if err != nil {
+			t.Fatalf("List venue A: %v", err)
+		}
+		if len(listA) != 3 {
+			t.Errorf("venue A lamps = %d, want 3", len(listA))
+		}
+		for _, l := range listA {
+			switch {
+			case l.ID == calling.ID && (l.ActiveCallAt == nil || !l.ActiveCallAt.Equal(calledAt)):
+				t.Errorf("calling lamp ActiveCallAt = %v, want %s", l.ActiveCallAt, calledAt)
+			case l.ID != calling.ID && l.ActiveCallAt != nil:
+				t.Errorf("idle lamp %q ActiveCallAt = %s, want nil", l.Name, l.ActiveCallAt)
+			}
+		}
+		listB, err := lampSvc.List(ctx, venueB.ID)
+		if err != nil {
+			t.Fatalf("List venue B: %v", err)
+		}
+		for _, l := range listB {
+			if l.ActiveCallAt != nil {
+				t.Errorf("venue B lamp %q shows a call of venue A", l.Name)
+			}
 		}
 	})
 

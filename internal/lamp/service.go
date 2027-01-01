@@ -60,7 +60,16 @@ type Lamp struct {
 	Name        string
 	Description string // empty when absent
 	PairedAt    time.Time
+	// ActiveCallAt is when the lamp's waiting call was made, or nil when idle.
+	ActiveCallAt *time.Time
 }
+
+// selectLamps reads the current venue's lamps in the column order expected by
+// scanLampRow. A lamp has at most one call that is not dismissed.
+const selectLamps = `
+	SELECT l.id, l.pairing_code, l.venue_id::text, l.name, l.description, l.paired_at, c.called_at
+	  FROM public.lamps AS l
+	  LEFT JOIN public.active_calls AS c ON c.lamp_id = l.id AND c.dismissed_at IS NULL`
 
 // Service performs tenant-scoped lamp pairing and listing strictly inside
 // (*db.DB).WithVenue.
@@ -187,10 +196,7 @@ func (s *Service) Pair(ctx context.Context, venueID db.VenueID, rawCode, rawName
 			if lampID == nil {
 				return errors.New("lamp: pair_lamp returned nil lamp_id")
 			}
-			return scanLampRow(tx.QueryRow(ctx,
-				"SELECT id, pairing_code, venue_id::text, name, description, paired_at FROM public.lamps WHERE id = $1",
-				*lampID,
-			), &paired)
+			return scanLampRow(tx.QueryRow(ctx, selectLamps+" WHERE l.id = $1", *lampID), &paired)
 		default:
 			return fmt.Errorf("lamp: unexpected pair_lamp outcome %q", outcome)
 		}
@@ -215,9 +221,7 @@ func (s *Service) Pair(ctx context.Context, venueID db.VenueID, rawCode, rawName
 func (s *Service) List(ctx context.Context, venueID db.VenueID) ([]Lamp, error) {
 	lamps := make([]Lamp, 0)
 	err := s.db.WithVenue(ctx, venueID, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx,
-			"SELECT id, pairing_code, venue_id::text, name, description, paired_at FROM public.lamps ORDER BY name, id",
-		)
+		rows, err := tx.Query(ctx, selectLamps+" ORDER BY l.name, l.id")
 		if err != nil {
 			return err
 		}
@@ -247,7 +251,7 @@ func scanLampRow(row rowScanner, dst *Lamp) error {
 		venueStr string
 		desc     *string
 	)
-	if err := row.Scan(&dst.ID, &dst.PairingCode, &venueStr, &dst.Name, &desc, &dst.PairedAt); err != nil {
+	if err := row.Scan(&dst.ID, &dst.PairingCode, &venueStr, &dst.Name, &desc, &dst.PairedAt, &dst.ActiveCallAt); err != nil {
 		return err
 	}
 	vID, err := db.ParseVenueID(venueStr)

@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { FakeEventSource } from "./test/fakeEventSource";
 
 function jsonResponse(status: number, body?: unknown): Response {
   if (status === 204) {
@@ -225,31 +226,22 @@ describe("S-01 Owner sign-in, venue onboarding, themes, and i18n", () => {
     ]);
   });
 
-  it("renders /bar in Warm Dark default with no venue data and persists theme + EN/PL toggles", async () => {
+  it("renders unpaired /bar in Warm Dark without the owner session and persists theme + EN/PL toggles", async () => {
     const user = userEvent.setup();
-    // Even with a signed-in owner's cookie, /bar must not load venue data.
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, {
-        owner: { id: "owner-1", email: "owner@bistro.pl" },
-        venue: {
-          id: "venue-1",
-          name: "Secret Bistro",
-          created_at: "2026-12-30T00:00:00Z",
-        },
-      }),
-    );
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(jsonResponse(401, { error: "authentication required" }));
 
     renderAt("/bar");
 
     expect(
       await screen.findByRole("heading", { name: "Pair this bar tablet" }),
     ).toBeInTheDocument();
-    await waitFor(() => {
-      expect(document.documentElement.dataset.theme).toBe("dark");
-    });
-
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Secret Bistro/)).not.toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/v1/bar/queue",
+    ]);
+    expect(FakeEventSource.instances).toHaveLength(0);
 
     // Toggle theme to light -> persisted in localStorage.
     await user.click(screen.getByRole("button", { name: "Switch color theme" }));
@@ -783,5 +775,387 @@ describe("S-02 Lamp list, pairing dialog, and /pair#CODE link flow", () => {
     await user.click(screen.getByRole("button", { name: "Pair lamp" }));
     expect(within(dialog).getByLabelText("Pairing code or link")).toHaveFocus();
     expect(within(dialog).getByLabelText("Pairing code or link")).toHaveValue("");
+  });
+});
+
+describe("S-03 Bar screen, bar pairing, and live Owner Console", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  const BAR_STREAM = "/api/v1/bar/stream";
+  const VENUE_STREAM = "/api/v1/venue/stream";
+
+  /** Answers requests by "METHOD path"; a list is consumed in order. */
+  function mockApi(routes: Record<string, Response | Response[]>) {
+    return vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      const key = `${init?.method ?? "GET"} ${String(url)}`;
+      const answer = routes[key];
+      const resp = Array.isArray(answer)
+        ? answer.length > 1
+          ? answer.shift()
+          : answer[0]
+        : answer;
+      if (!resp) {
+        throw new TypeError(`unexpected request: ${key}`);
+      }
+      return resp.clone();
+    });
+  }
+
+  const secondsAgo = (s: number) =>
+    new Date(Date.now() - s * 1000).toISOString();
+
+  function snapshot(...calls: [table: string, waited: number, desc?: string][]) {
+    const now = Date.now();
+    return {
+      server_time: new Date(now).toISOString(),
+      escalation_threshold_seconds: 300,
+      calls: calls.map(([table, waited, description = ""]) => ({
+        id: `call-${table}`,
+        lamp_id: `lamp-${table}`,
+        table_name: table,
+        description,
+        called_at: new Date(now - waited * 1000).toISOString(),
+      })),
+    };
+  }
+
+  const barQueue = (...calls: Parameters<typeof snapshot>) => ({
+    venue: { id: "venue-1", name: "Bistro Faro" },
+    ...snapshot(...calls),
+  });
+
+  const unauthorized = () =>
+    jsonResponse(401, { error: "authentication required" });
+
+  function emitQueue(url: string, ...calls: Parameters<typeof snapshot>) {
+    act(() => FakeEventSource.latest(url).emit("queue", snapshot(...calls)));
+  }
+
+  const rows = () =>
+    within(
+      screen.getByRole("list", { name: "Waiting tables, oldest first" }),
+    ).getAllByRole("listitem");
+
+  it("shows the live queue in server order, updates it, and marks urgent calls", async () => {
+    mockApi({
+      "GET /api/v1/bar/queue": jsonResponse(
+        200,
+        barQueue(["Table 9", 65, "By the window"], ["Table 1", 10]),
+      ),
+    });
+    renderAt("/bar");
+
+    expect(await screen.findByText("Bistro Faro")).toBeInTheDocument();
+    expect(screen.getByText("Connecting…")).toBeInTheDocument();
+    let [first, second] = rows();
+    expect(first).toHaveTextContent(/#1.*Table 9.*Next up.*By the window.*01:05/);
+    expect(second).toHaveTextContent(/#2.*Table 1.*Waiting.*00:10/);
+    expect(first).not.toHaveTextContent("Urgent");
+
+    emitQueue(BAR_STREAM, ["Table 9", 300], ["Table 1", 295], ["Table 4", 0]);
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.getByText("Waiting: 3")).toBeInTheDocument();
+    [first, second] = rows();
+    expect(first).toHaveAttribute("data-urgent", "true");
+    expect(first).toHaveTextContent(/Next up.*Urgent.*05:00/);
+    expect(second).not.toHaveAttribute("data-urgent");
+
+    emitQueue(BAR_STREAM);
+    expect(
+      screen.getByText("All clear — no tables waiting"),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /disconnect/i })).toBeNull();
+  });
+
+  it("flips a waiting call to urgent when its timer reaches the threshold", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockApi({
+      "GET /api/v1/bar/queue": jsonResponse(200, barQueue(["Table 1", 290])),
+    });
+    renderAt("/bar");
+    await screen.findByText("Table 1");
+    expect(rows()[0]).not.toHaveTextContent("Urgent");
+    act(() => vi.advanceTimersByTime(11_000));
+    expect(rows()[0]).toHaveTextContent("Urgent");
+  });
+
+  it("keeps the queue while reconnecting and returns to pairing when revoked", async () => {
+    mockApi({
+      "GET /api/v1/bar/queue": [
+        jsonResponse(200, barQueue(["Table 1", 5])),
+        jsonResponse(503, { error: "unavailable" }),
+        unauthorized(),
+      ],
+    });
+    renderAt("/bar");
+    await screen.findByText("Table 1");
+    emitQueue(BAR_STREAM, ["Table 1", 5]);
+
+    // A deploy: the connection drops and the server answers 503.
+    act(() => FakeEventSource.latest(BAR_STREAM).fail());
+    expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
+    expect(screen.getByText("Table 1")).toBeInTheDocument();
+
+    const opened = FakeEventSource.instances.length;
+    await waitFor(
+      () => expect(FakeEventSource.instances.length).toBeGreaterThan(opened),
+      { timeout: 2000 },
+    );
+    emitQueue(BAR_STREAM, ["Table 1", 6]);
+    expect(screen.getByText("Live")).toBeInTheDocument();
+
+    // Revoked: the server ends the stream and the session is gone.
+    act(() => FakeEventSource.latest(BAR_STREAM).fail());
+    expect(
+      await screen.findByText(/This bar screen was disconnected/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Table 1")).not.toBeInTheDocument();
+    expect(FakeEventSource.latest(BAR_STREAM).closed).toBe(true);
+  });
+
+  it("reports a server error on /bar without claiming it is unpaired, and recovers by itself", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mockApi({
+      "GET /api/v1/bar/queue": [
+        jsonResponse(503, { error: "unavailable" }),
+        jsonResponse(200, barQueue()),
+      ],
+    });
+    renderAt("/bar");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load the queue",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeEnabled();
+    expect(screen.queryByLabelText("Pairing code")).not.toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(
+      await screen.findByText("All clear — no tables waiting"),
+    ).toBeInTheDocument();
+  });
+
+  it("pairs /bar with a manually entered code", async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockApi({
+      "GET /api/v1/bar/queue": [unauthorized(), jsonResponse(200, barQueue())],
+      "POST /api/v1/bar/pair": [
+        jsonResponse(404, { error: "x", code: "invalid_or_expired_code" }),
+        jsonResponse(200, {}),
+      ],
+    });
+    renderAt("/bar");
+    const input = await screen.findByLabelText("Pairing code");
+    const connect = screen.getByRole("button", { name: "Connect" });
+
+    await user.type(input, "nope");
+    await user.click(connect);
+    expect(screen.getByRole("alert")).toHaveTextContent("valid 8-character");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await user.clear(input);
+    await user.type(input, "7k3mq9tx");
+    await user.click(connect);
+    expect(await screen.findByText(/already used or has expired/)).toBeVisible();
+
+    await user.click(connect);
+    expect(
+      await screen.findByText("All clear — no tables waiting"),
+    ).toBeInTheDocument();
+    const pairCall = fetchMock.mock.calls.find(
+      ([url]) => url === "/api/v1/bar/pair",
+    );
+    expect(pairCall?.[1]?.body).toBe(
+      JSON.stringify({ pairing_code: "7K3M-Q9TX" }),
+    );
+  });
+
+  it("uses a /bar/pair link only after confirmation and removes the code from the URL", async () => {
+    const user = userEvent.setup();
+    const fetchMock = mockApi({
+      "POST /api/v1/bar/pair": jsonResponse(200, {}),
+      "GET /api/v1/bar/queue": jsonResponse(200, barQueue(["Table 1", 1])),
+    });
+    let url = "";
+    function LocationSpy() {
+      const location = useLocation();
+      url = location.pathname + location.hash;
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={["/bar/pair#7k3mq9tx"]}>
+        <App />
+        <LocationSpy />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText("7K3M-Q9TX")).toBeInTheDocument();
+    expect(url).toBe("/bar/pair");
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole("button", { name: "Confirm & Connect Bar Screen" }),
+    );
+    expect(await screen.findByText("Table 1")).toBeInTheDocument();
+    expect(url).toBe("/bar");
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).includes("/auth/")),
+    ).toBe(false);
+  });
+
+  it("explains a /bar/pair link without a valid code", async () => {
+    renderAt("/bar/pair#BAD");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "no valid pairing code",
+    );
+    expect(
+      screen.queryByRole("button", { name: /Confirm/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Enter a code instead" }),
+    ).toHaveAttribute("href", "/bar");
+  });
+
+  const owner = {
+    owner: { id: "owner-1", email: "owner@bistro.pl" },
+    venue: {
+      id: "venue-1",
+      name: "Bistro Faro",
+      created_at: "2026-12-30T00:00:00Z",
+    },
+  };
+
+  it("flips lamp badges between Idle and Calling now from the live stream", async () => {
+    const lampRow = (name: string, activeCallAt: string | null) => ({
+      id: `lamp-${name}`,
+      name,
+      description: "",
+      pairing_code: "7K3M-Q9TX",
+      paired_at: "2026-12-30T10:00:00Z",
+      active_call_at: activeCallAt,
+    });
+    mockApi({
+      "GET /api/v1/auth/me": jsonResponse(200, owner),
+      "GET /api/v1/lamps": jsonResponse(200, {
+        lamps: [lampRow("Table 1", null), lampRow("Table 2", secondsAgo(61))],
+      }),
+    });
+    renderAt("/app");
+    await screen.findByText("Table 1");
+    const badges = () =>
+      screen
+        .getAllByRole("listitem")
+        .map((li) => (li.textContent?.includes("Calling now") ? "calling" : "idle"));
+
+    // Before the stream is live, the loaded list decides.
+    expect(badges()).toEqual(["idle", "calling"]);
+    expect(screen.getAllByRole("listitem")[1]).toHaveTextContent("01:01");
+
+    emitQueue(VENUE_STREAM, ["Table 1", 0]);
+    expect(badges()).toEqual(["calling", "idle"]);
+    emitQueue(VENUE_STREAM);
+    expect(badges()).toEqual(["idle", "idle"]);
+
+    act(() => FakeEventSource.latest(VENUE_STREAM).fail());
+    expect(screen.getByText("Reconnecting…")).toBeInTheDocument();
+  });
+
+  it("signs the owner out when the console stream ends with an expired session", async () => {
+    mockApi({
+      "GET /api/v1/auth/me": [jsonResponse(200, owner), unauthorized()],
+      "GET /api/v1/lamps": jsonResponse(200, { lamps: [] }),
+    });
+    renderAt("/app");
+    await screen.findByText("No lamps paired yet");
+    emitQueue(VENUE_STREAM);
+    act(() => FakeEventSource.latest(VENUE_STREAM).fail());
+    expect(
+      await screen.findByRole("heading", { name: "Owner sign in" }),
+    ).toBeInTheDocument();
+  });
+
+  it("creates and copies a bar pairing link, and revokes one or all sessions", async () => {
+    const user = userEvent.setup();
+    const session = (id: string, label: string) => ({
+      id,
+      label,
+      created_at: "2026-12-30T10:00:00Z",
+      last_seen_at: "2026-12-30T11:00:00Z",
+      expires_at: "2027-01-29T10:00:00Z",
+    });
+    const all = [session("s1", "Main Bar"), session("s2", ""), session("s3", "Patio")];
+    const fetchMock = mockApi({
+      "GET /api/v1/auth/me": jsonResponse(200, owner),
+      "GET /api/v1/lamps": jsonResponse(200, { lamps: [] }),
+      "GET /api/v1/bar-access/sessions": [
+        jsonResponse(200, { sessions: all }),
+        jsonResponse(200, { sessions: all.slice(1) }),
+        jsonResponse(200, { sessions: [] }),
+      ],
+      "POST /api/v1/bar-access/codes": [
+        jsonResponse(400, { error: "x", code: "invalid_label" }),
+        jsonResponse(201, {
+          code: "7K3M-Q9TX",
+          label: "Main Bar",
+          expires_at: "2026-12-30T10:10:00Z",
+        }),
+      ],
+      "DELETE /api/v1/bar-access/sessions/s1": jsonResponse(204),
+      "DELETE /api/v1/bar-access/sessions": jsonResponse(204),
+    });
+    renderAt("/app");
+
+    const tabs = await screen.findAllByRole("tab");
+    expect(tabs.map((tab) => tab.textContent)).toEqual([
+      "Paired Lamps",
+      "Bar Tablet Access",
+    ]);
+    expect(tabs[0]).toHaveAttribute("aria-selected", "true");
+    tabs[0].focus();
+    await user.keyboard("{ArrowRight}");
+    expect(tabs[1]).toHaveFocus();
+    expect(tabs[1]).toHaveAttribute("aria-selected", "true");
+
+    await user.type(screen.getByLabelText("Label (optional)"), "Main Bar");
+    const generate = screen.getByRole("button", {
+      name: "Generate Pairing Link",
+    });
+    await user.click(generate);
+    expect(await screen.findByRole("alert")).toHaveTextContent("40 characters");
+    await user.click(generate);
+
+    const link = `${window.location.origin}/bar/pair#7K3M-Q9TX`;
+    expect(await screen.findByText(link)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy Link" }));
+    expect(await navigator.clipboard.readText()).toBe(link);
+    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Copy Code" }));
+    expect(await navigator.clipboard.readText()).toBe("7K3M-Q9TX");
+
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    expect(
+      screen.getByRole("button", { name: "Revoke Bar Tablet" }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Revoke Main Bar" }));
+    await waitFor(() => {
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    });
+
+    // Revoking everything needs a second click.
+    const revokedAll = () =>
+      fetchMock.mock.calls.some(
+        ([url, init]) =>
+          url === "/api/v1/bar-access/sessions" && init?.method === "DELETE",
+      );
+    await user.click(screen.getByRole("button", { name: "Revoke All" }));
+    expect(revokedAll()).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Yes, revoke all" }));
+    expect(
+      await screen.findByText("No bar tablets are connected."),
+    ).toBeInTheDocument();
+    expect(revokedAll()).toBe(true);
   });
 });

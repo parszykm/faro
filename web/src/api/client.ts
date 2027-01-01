@@ -20,6 +20,46 @@ export interface LampDTO {
   description: string;
   pairing_code: string;
   paired_at: string;
+  /** When the lamp's waiting call was made, or null while it is idle. */
+  active_call_at: string | null;
+}
+
+export interface BarPairingCodeDTO {
+  code: string;
+  label: string;
+  expires_at: string;
+}
+
+export interface BarSessionDTO {
+  id: string;
+  label: string;
+  created_at: string;
+  last_seen_at: string;
+  expires_at: string;
+}
+
+export interface QueueCallDTO {
+  id: string;
+  lamp_id: string;
+  table_name: string;
+  description: string;
+  called_at: string;
+}
+
+/** Payload of the "queue" stream event: always the full queue, oldest first. */
+export interface QueueSnapshotDTO {
+  server_time: string;
+  escalation_threshold_seconds: number;
+  calls: QueueCallDTO[];
+}
+
+export interface BarQueueDTO extends QueueSnapshotDTO {
+  venue: { id: string; name: string };
+}
+
+export interface BarPairResponseDTO {
+  venue: { id: string; name: string };
+  session: { id: string; label: string; expires_at: string };
 }
 
 interface ListLampsDTO {
@@ -141,5 +181,47 @@ export function postPairLamp(
       name,
       description,
     }),
+  });
+}
+
+export function postCreateBarCode(label: string): Promise<BarPairingCodeDTO> {
+  return requestJSON<BarPairingCodeDTO>("/api/v1/bar-access/codes", {
+    method: "POST",
+    body: JSON.stringify({ label }),
+  });
+}
+
+export async function fetchBarSessions(): Promise<BarSessionDTO[]> {
+  const data = await requestJSON<{ sessions: BarSessionDTO[] }>(
+    "/api/v1/bar-access/sessions",
+    { method: "GET" },
+  );
+  return data.sessions;
+}
+
+export function deleteBarSession(id: string): Promise<void> {
+  return requestJSON<void>(
+    `/api/v1/bar-access/sessions/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+}
+
+export function deleteAllBarSessions(): Promise<void> {
+  return requestJSON<void>("/api/v1/bar-access/sessions", {
+    method: "DELETE",
+  });
+}
+
+export function postBarPair(pairingCode: string): Promise<BarPairResponseDTO> {
+  return requestJSON<BarPairResponseDTO>("/api/v1/bar/pair", {
+    method: "POST",
+    body: JSON.stringify({ pairing_code: pairingCode }),
+  });
+}
+
+export function fetchBarQueue(signal?: AbortSignal): Promise<BarQueueDTO> {
+  return requestJSON<BarQueueDTO>("/api/v1/bar/queue", {
+    method: "GET",
+    signal,
   });
 }

@@ -2,28 +2,13 @@ import { useRef, useState, type FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, postCreateVenue } from "../api/client";
 import { useAuth } from "../auth/AuthProvider";
+import { ErrorAlert } from "../components/ErrorAlert";
 import { TopBar } from "../components/TopBar";
 import { useI18n } from "../i18n/I18nProvider";
-import { LampsSection } from "../lamps/LampsSection";
 import { extractPairIntent } from "../lamps/pairingCode";
+import { ConsoleTabs } from "./ConsoleTabs";
 
 const MAX_VENUE_NAME_CHARS = 120;
-
-function ErrorAlert({ message }: { message: string }) {
-  return (
-    <div
-      role="alert"
-      className="rounded-xl border px-4 py-3 text-sm font-medium"
-      style={{
-        backgroundColor: "var(--f-coral-bg)",
-        borderColor: "var(--f-coral-border)",
-        color: "var(--f-coral)",
-      }}
-    >
-      {message}
-    </div>
-  );
-}
 
 export function AppPage() {
   const { status, owner, venue, logout, refresh, setVenue } = useAuth();
@@ -304,8 +289,9 @@ export function AppPage() {
           </div>
         </section>
 
-        <LampsSection
-          venueId={venue.id}
+        <ConsoleTabs
+          key={venue.id}
+          venue={venue}
           pairIntent={pairIntent}
           onClearPairIntent={handleClearPairIntent}
           onUnauthorized={refresh}

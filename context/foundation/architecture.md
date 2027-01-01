@@ -38,19 +38,20 @@ A single repository produces one deployable Docker image containing the compiled
 faro/
 ├── cmd/server/          # Application entrypoint (serve, migrate), config, graceful shutdown
 ├── cmd/dbsetup/         # Managed-Postgres role, password and database setup (not in the runtime image)
+├── cmd/lampsim/         # Standalone local lamp simulator, `make sim` (not in the runtime image)
 ├── internal/
-│   ├── auth/            # Owner auth, bar-tablet pairing/session tokens, middleware
+│   ├── auth/            # Owner auth, sessions, login and pairing rate limiters
+│   ├── barauth/         # One-time bar pairing codes, revocable bar-tablet sessions
 │   ├── venue/           # Venue lifecycle (1 venue per owner in MVP)
 │   ├── lamp/            # Lamp pairing, editing, unpairing, device identity lookup
 │   ├── queue/           # Strict FIFO queue, deduplication, fixed escalation, dismiss/undo
-│   ├── device/          # External device ingestion HTTP handler (/api/v1/device/call)
-│   ├── realtime/        # EventBroker interface, in-memory hub (MVP), SSE handler
+│   ├── device/          # Rate limits for device calls
+│   ├── realtime/        # EventBroker interface, in-memory hub (MVP)
 │   ├── db/              # VenueID, pgxpool setup, WithVenue RLS tx helper, migration runner
 │   ├── dbtest/          # Integration harness: fresh migrated DB per test, catalog drift guard
-│   ├── sseprobe/        # Temporary live-connection probe (F-02), removed in S-03
-│   └── httpapi/         # Router, health checks, middleware (rate-limit, logging, auth), SPA static handler
+│   └── httpapi/         # Router, health checks, middleware, owner/bar/device API, SSE handler, SPA static handler
 ├── web/                 # Vite + React + TypeScript + Tailwind SPA
-│   └── src/             # Owner Console, Bar Queue Screen, Minimalist Lamp Simulator
+│   └── src/             # Owner Console, Bar Queue Screen
 ├── migrations/          # Go package embedding goose SQL migrations (schema + RLS policies)
 │   └── bootstrap/       # roles.sql: cluster-level role bootstrap, applied outside goose
 ├── docs/runbook.md      # Setup, deploy, rollback and recovery procedures
@@ -87,6 +88,7 @@ Per-venue databases or schemas are explicitly rejected as operational overkill f
 - `owners` — Owner account credentials / login identity.
 - `owner_sessions` — Revocable owner sessions (opaque random token stored hashed via SHA-256, with expiry).
 - `venues` — Isolated restaurant venue (`owner_id` unique in MVP → 1 venue per owner).
+- `bar_pairing_codes` — At most one unused bar pairing code per venue, stored hashed via SHA-256, with expiry.
 - `bar_sessions` — Revocable venue-scoped sessions for standalone bar tablets (token stored hashed via SHA-256).
 - `lamps` — Device registry with unguessable 8-character Crockford base32 factory `pairing_code` (40 bits, displayed `XXXX-XXXX`, travelling in the `/pair#XXXX-XXXX` URL fragment so it never reaches server logs) and `device_secret_hash` (SHA-256 over the decoded 32-byte raw secret), nullable `venue_id` (enforcing at most one venue per lamp), unique-per-venue table `name` (1–40 chars, with invisible format characters removed so two names that look the same cannot coexist), and optional `description` (up to 200 chars). `POST /api/v1/lamps/pair` enforces a per-owner failed-attempt token bucket (burst 10, refill 1 per 30 s, reserve-before-lookup with refund on everything except unknown codes and lamps paired elsewhere).
 - `active_calls` — Active queue per `venue_id` with `lamp_id`, `called_at`, and nullable `dismissed_at` (for the brief Undo window). A composite foreign key `(lamp_id, venue_id)` → `lamps (id, venue_id)` (backed by a unique constraint on `lamps`) guarantees that a call can only exist in the venue the lamp is currently paired to.
@@ -102,11 +104,11 @@ Lookups that run before a venue is known (owner login and session, bar session, 
 - An incoming call executes `INSERT INTO active_calls (...) VALUES (...) ON CONFLICT (lamp_id) WHERE dismissed_at IS NULL DO NOTHING`. The conflict target is always named so that unrelated constraint violations are not silently swallowed:
   - First click creates the active entry with a server-computed `called_at` (receipt time minus the bounded `pressed_ms_ago`, see §6) and signals a queue change.
   - Repeated clicks while waiting leave the original `called_at` and FIFO position untouched and do not emit redundant queue updates.
-- Queue ordering is strictly `ORDER BY called_at ASC, id ASC`.
+- Queue ordering is strictly `ORDER BY called_at ASC, created_at ASC, id ASC`.
 - **Signal after commit:** every mutation signals the `EventBroker` only after its transaction commits, so subscribers never read a state that is not yet visible or was rolled back.
 
 ### Fixed Escalation Threshold
-- MVP uses a fixed wait-time threshold (configured via server constant/env, exposed in queue payload).
+- MVP uses a fixed wait-time threshold of 5 minutes, overridable with `ESCALATION_THRESHOLD_SECONDS` and sent to the bar screen in the queue payload.
 - Both backend and bar UI calculate elapsed time from `called_at` against server-synced timestamps so visual escalation flips accurately without polling.
 
 ### Dismissal, Brief Undo, and Unpairing
@@ -122,7 +124,7 @@ Lookups that run before a venue is known (owner login and session, bar session, 
 
 | Actor | Mechanism | Scope & Lifecycle |
 | :--- | :--- | :--- |
-| **Owner** | Email + password (Argon2id hash) → opaque session token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, stored hashed in `owner_sessions`. No email provider in MVP: owner accounts are created manually by the operator, who also resets passwords; public sign-up and login links are deferred | Full management of their single Venue, lamps, bar-tablet access, and simulator |
+| **Owner** | Email + password (Argon2id hash) → opaque session token in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, stored hashed in `owner_sessions`. No email provider in MVP: owner accounts are created manually by the operator, who also resets passwords; public sign-up and login links are deferred | Full management of their single Venue, lamps, and bar-tablet access |
 | **Bar Screen / Waiter** | Owner generates a short-lived one-time **bar pairing link / code**; opening it on the bar tablet shows a confirm button whose `POST` exchanges it for a long-lived `HttpOnly` bar session cookie. The `GET` never consumes the code, so chat link previews cannot burn it | Strictly limited to viewing the live queue (`GET /api/v1/bar/...`) and marking/undoing calls (`POST`). No access to owner/venue/lamp settings. Owner can revoke all or individual bar sessions at any time; revoking also closes that session's open SSE stream |
 | **Lamp (Simulated & Future ESP32)** | Factory unguessable `device_secret` sent via `Authorization: Bearer <device_secret>` (SHA-256 hashed in DB) | Can only invoke `POST /api/v1/device/call`. Server resolves `venue_id` solely from the paired lamp record; unknown lamps return `401`, unpaired lamps `403`, and neither touches any queue |
 
@@ -138,7 +140,7 @@ Lookups that run before a venue is known (owner login and session, bar session, 
 - **Response:** Compact status (`202 Accepted` on valid paired lamp; `401` on unknown lamp, `403` on unpaired lamp; `429` on rate-limit).
 - **Retries:** On a timeout, connection error, `429`, or `5xx`, the lamp retries with backoff for at most 30 s after the press, updating `pressed_ms_ago` each time. It does not retry `401`/`403`. Retries are safe: while the call is active they are deduplicated, and if the computed press time is earlier than the lamp's latest retained `dismissed_at`, the server returns `202` without creating a new call.
 - **Battery lifecycle alignment (`≥ 7 days`):** Designed for stateless deep-sleep operation on `ESP32-C3-MINI-1` (wake on button press → Wi-Fi connect → single HTTPS POST → deep sleep). This covers only the radio; light output may dominate the energy budget.
-- **Simulated lamps:** A seed command generates test lamps and prints each `pairing_code` and `device_secret` once; only the secret's hash is stored. The simulator panel takes the pasted secret, keeps it in page memory only, and calls the real endpoint. The API never returns a device secret.
+- **Simulated lamps:** `faro lamp create` registers lamps and prints each `pairing_code` and `device_secret` once; only the secret's hash is stored. The standalone simulator (`cmd/lampsim/`, `make sim`) runs on the tester's computer, outside the production binary and image. It takes the pasted output, keeps the secrets in its own `localhost` browser storage, and calls the real endpoint through a local proxy, so Faro needs no CORS rules. The API never returns a device secret.
 - **Open hardware questions (before firmware):** measured press-to-screen latency including Wi-Fi wake and TLS against the `< 2 s` p95 target, power draw including the light, trusted root certificates and their rotation, and an OTA update path.
 - **Future extensibility:** `device` HTTP handlers delegate immediately to `queue.Service.RegisterCall(ctx, lampID)`. Adding future network adapters (e.g., MQTT or bidirectional device commands for wired/enhanced lamps) plugs into the same domain service without rewriting queue or isolation logic.
 

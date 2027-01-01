@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 )
 
@@ -32,6 +34,11 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func writeCodedError(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, errorResponse{Error: msg, Code: code})
+}
+
+// setRetryAfter sets Retry-After in whole seconds, rounded up, at least 1.
+func setRetryAfter(w http.ResponseWriter, d time.Duration) {
+	w.Header().Set("Retry-After", strconv.Itoa(max(1, int(math.Ceil(d.Seconds())))))
 }
 
 func writeLampError(w http.ResponseWriter, status int, code, msg, lampName string) {

@@ -3,9 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"math"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -58,11 +56,7 @@ func (a *OwnerAPI) handleLogin(w http.ResponseWriter, r *http.Request) {
 		limitEmail = ""
 	}
 	if ok, retryAfter := a.limiter.Allow(a.clientIP(r), limitEmail); !ok {
-		secs := int(math.Ceil(retryAfter.Seconds()))
-		if secs < 1 {
-			secs = 1
-		}
-		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		setRetryAfter(w, retryAfter)
 		writeError(w, http.StatusTooManyRequests, "too many login attempts, please try again later")
 		return
 	}
@@ -97,7 +91,7 @@ func (a *OwnerAPI) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// so re-login never orphans old session rows. This comes last, so a failed
 	// login attempt leaves the previous session usable.
 	if prev, err := r.Cookie(ownerSessionCookieName); err == nil && prev.Value != "" {
-		_ = a.auth.Logout(r.Context(), prev.Value)
+		_ = a.logoutAndCloseStreams(r.Context(), prev.Value)
 	}
 
 	a.setSessionCookie(w, rawToken, sess.ExpiresAt)
@@ -112,7 +106,7 @@ func (a *OwnerAPI) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (a *OwnerAPI) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if cookie, err := r.Cookie(ownerSessionCookieName); err == nil && cookie.Value != "" {
-		if err := a.auth.Logout(r.Context(), cookie.Value); err != nil {
+		if err := a.logoutAndCloseStreams(r.Context(), cookie.Value); err != nil {
 			// Keep the cookie: the session is still valid, so do not claim otherwise.
 			a.writeInternalError(w, r, "revoke owner session failed", err)
 			return
@@ -120,6 +114,21 @@ func (a *OwnerAPI) handleLogout(w http.ResponseWriter, r *http.Request) {
 	}
 	a.clearSessionCookie(w)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// logoutAndCloseStreams revokes the session of rawToken and closes its open
+// event streams.
+func (a *OwnerAPI) logoutAndCloseStreams(ctx context.Context, rawToken string) error {
+	// Logout does not report the session id, so look it up first. If that
+	// fails, still log out: the streams then end at their next session check.
+	sess, authErr := a.auth.Authenticate(ctx, rawToken)
+	if err := a.auth.Logout(ctx, rawToken); err != nil {
+		return err
+	}
+	if authErr == nil {
+		a.hub.RevokeSession(sess.ID)
+	}
+	return nil
 }
 
 func (a *OwnerAPI) handleMe(w http.ResponseWriter, r *http.Request) {
