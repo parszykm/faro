@@ -8,10 +8,12 @@ HTTP_ADDR              ?= :8080
 TEST_FLAGS             ?=
 VERSION                ?= dev
 IMAGE_TAG              ?= faro:local
+FARO_TARGET            ?= http://127.0.0.1:8080
+SIM_ADDR               ?= 127.0.0.1:5179
 
 export DATABASE_URL MIGRATION_DATABASE_URL TEST_DATABASE_URL HTTP_ADDR
 
-.PHONY: db-up db-down db-psql migrate test test-short test-managed verify-managed lint vuln build build-go image web-install web-typecheck web-test web-build web-dev
+.PHONY: db-up db-down db-psql migrate test test-short test-managed verify-managed lint vuln build build-go image web-install web-typecheck web-test web-build web-dev sim
 
 db-up: ## Start local Postgres and wait until healthy
 	docker compose up -d --wait
@@ -64,6 +66,9 @@ build-go: ## Build only the Go binary without rebuilding web assets
 	go build -ldflags "-X main.version=$(VERSION)" -o bin/faro ./cmd/server
 
 build: web-build build-go ## Build the frontend SPA and embed it into bin/faro
+
+sim: ## Run the local lamp simulator against FARO_TARGET
+	go run ./cmd/lampsim --addr $(SIM_ADDR) --target $(FARO_TARGET)
 
 image: ## Build the runtime container image with VERSION stamped in
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE_TAG) .

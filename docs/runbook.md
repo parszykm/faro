@@ -154,16 +154,56 @@ go run ./cmd/server lamp create --count 3 --base-url https://parszykm-faro.fly.d
 - `--base-url` falls back to `PUBLIC_ORIGIN`; if neither is set, codes and secrets are printed without pairing links.
 - Each lamp's `device_secret` is printed once after commit and only its SHA-256 hash is stored in PostgreSQL. **Lost device secrets cannot be recovered** — register a new lamp instead.
 
-## SSE probe (temporary, removed in S-03)
+## Urgent threshold
 
-A diagnostic page that forces connection failures. Anyone with its URL can use it, so turn it off after testing. Both commands restart the Machine.
+`ESCALATION_THRESHOLD_SECONDS` sets how long a call waits before the bar screen marks it `Urgent`. The default is `300` (5 minutes); keep it in production by leaving the variable unset. For a local test, start `bin/faro serve` with a low value such as `10`.
+
+## Test with simulated lamps
+
+The simulator runs only on your computer and calls Faro exactly as a real lamp does.
 
 ```bash
-# On. The token is at least 32 letters, digits, "-" or "_".
-SSE_PROBE_TOKEN="$(openssl rand -hex 32)"
-printf %s "$SSE_PROBE_TOKEN" | fly secrets set --app parszykm-faro SSE_PROBE_TOKEN=-
-echo "https://parszykm-faro.fly.dev/_probe/$SSE_PROBE_TOKEN/"
+make sim                                                # local Faro on port 8080
+make sim FARO_TARGET=https://parszykm-faro.fly.dev      # production
+```
 
-# Off. The URL must then return 404.
-fly secrets unset --app parszykm-faro SSE_PROBE_TOKEN
+Open http://127.0.0.1:5179 and paste the whole output of `faro lamp create`. On production, pair these lamps only to a dedicated test venue.
+
+The page keeps device secrets in that browser's local storage until you remove the lamps. Use **Clear all** when you finish.
+
+| Response | Meaning |
+| --- | --- |
+| `202` | Accepted. Also returned when the lamp is already waiting |
+| `401` | No lamp has this secret |
+| `403` | The lamp is not paired to a venue |
+| `429` | Too many presses. Wait for the time shown |
+
+### Clear test calls
+
+A waiting lamp cannot create a second call, and staff cannot dismiss calls until S-04. To repeat a test, delete the calls of the **test venue only**. Connect with `psql` as `app_migrator`.
+
+First find the venue. `app_migrator` can read every venue, so check the name and owner carefully:
+
+```sql
+SELECT v.id, v.name, o.email FROM public.venues v JOIN public.owners o ON o.id = v.owner_id;
+```
+
+Then delete its calls:
+
+```sql
+BEGIN;
+ALTER TABLE public.active_calls NO FORCE ROW LEVEL SECURITY;
+DELETE FROM public.active_calls WHERE venue_id = '<test venue id>';
+ALTER TABLE public.active_calls FORCE ROW LEVEL SECURITY;
+COMMIT;
+```
+
+- Run all five statements in one transaction. Without `NO FORCE`, the `DELETE` reports `0` rows and removes nothing. If a statement fails, run `ROLLBACK`.
+- The table is locked until `COMMIT`, so calls from every venue wait. Commit right away.
+- Open `/bar` and `/app` pages are not told about the change. Reload them.
+
+Check that protection is back on. Both values must be `t`:
+
+```sql
+SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE oid = 'public.active_calls'::regclass;
 ```

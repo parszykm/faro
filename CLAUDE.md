@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project state
 
-Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. F-02 put it live on Fly.io with Neon Postgres; operating procedures are in `docs/runbook.md`. S-01 added owner sign-in, single isolated venue onboarding, the `faro owner` CLI and the embedded React SPA. S-02 added `internal/lamp/`, `faro lamp create`, the lamp list and pairing API with per-owner failed-attempt rate limiting, and the `/pair#CODE` SPA flow. Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
+Faro (`github.com/parszykm/faro`, Go `1.27.5`) is a single-binary Go backend on PostgreSQL 17 with fail-closed Row Level Security. F-01 delivered the tenant-isolation boundary, the runnable binary (`serve`, `migrate`) and CI. F-02 put it live on Fly.io with Neon Postgres; operating procedures are in `docs/runbook.md`. S-01 added owner sign-in, single isolated venue onboarding, the `faro owner` CLI and the embedded React SPA. S-02 added `internal/lamp/`, `faro lamp create`, the lamp list and pairing API with per-owner failed-attempt rate limiting, and the `/pair#CODE` SPA flow. S-03 added the device call endpoint (`internal/device/`, `internal/queue/`), bar-tablet pairing and sessions (`internal/barauth/`), the live `/bar` queue over SSE (`internal/realtime/`), and the standalone lamp simulator (`cmd/lampsim/`). Product and design docs live in `context/foundation/` (`prd.md`, `architecture.md`, `roadmap.md`).
 
 ## Commands
 
@@ -16,7 +16,8 @@ Local Postgres runs in Docker on `127.0.0.1:54329` (54322 belongs to an unrelate
 - `make test-short` — unit tests only, no database.
 - `make lint` — `gofmt -l` over Go packages must be empty, then `go vet ./...` and `go vet -tags managed ./...`.
 - `make web-install` / `make web-typecheck` / `make web-test` / `make web-build` / `make web-dev` — frontend dependencies, TypeScript check, Vitest tests, bundle to `internal/webui/dist`, and Vite dev proxy (`:5173` → `:8080`).
-- `make build` / `make build-go` — build `bin/faro` (embedding `internal/webui/dist`). Run `bin/faro [serve]` with `DATABASE_URL` (optional `COOKIE_SECURE`, `TRUST_FLY_HEADERS`, `PUBLIC_ORIGIN`), or `bin/faro migrate` / `bin/faro owner create|reset-password` / `bin/faro lamp create [--count N] [--base-url URL]` with `MIGRATION_DATABASE_URL`.
+- `make build` / `make build-go` — build `bin/faro` (embedding `internal/webui/dist`). Run `bin/faro [serve]` with `DATABASE_URL` (optional `COOKIE_SECURE`, `TRUST_FLY_HEADERS`, `PUBLIC_ORIGIN`, `ESCALATION_THRESHOLD_SECONDS`), or `bin/faro migrate` / `bin/faro owner create|reset-password` / `bin/faro lamp create [--count N] [--base-url URL]` with `MIGRATION_DATABASE_URL`.
+- `make sim` — run the local lamp simulator (`SIM_ADDR`, default `127.0.0.1:5179`) against `FARO_TARGET` (default `http://127.0.0.1:8080`). It is not part of the runtime image.
 - `make test-managed` — managed-Postgres path (`cmd/dbsetup`, migrations, isolation) against a throwaway container with a non-superuser admin.
 - `make verify-managed` — the same checks against Neon; needs `MANAGED_ADMIN_URL`, `MANAGED_MIGRATION_URL`, `MANAGED_DATABASE_URL`.
 - `make image` — build the runtime container image (`VERSION`, `IMAGE_TAG`).
@@ -28,7 +29,7 @@ CI (`.github/workflows/ci.yml`) runs the frontend type-check, tests and build, t
 
 - `web/` is the Vite + React 19 + TypeScript + Tailwind v4 SPA (Node 24). `web/go.mod` is a sentinel nested module that keeps Go tooling out of `web/node_modules`; do not remove it.
 - `vite build` writes to `internal/webui/dist`, which `internal/webui` embeds with `go:embed`. Only `dist/.gitkeep` is tracked, so Go code compiles on a clean clone; without a built SPA, UI routes return `503` and `/api/*` keeps working.
-- Only owner routes load the session. `/bar` must never request or show venue data.
+- Only owner routes load the session. `/bar` authenticates only with its own bar session and must never use owner endpoints.
 
 ## Production rules
 

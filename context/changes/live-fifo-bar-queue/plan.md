@@ -573,26 +573,26 @@ Build the standalone local Lamp Simulator (`cmd/lampsim/`, `make sim`) completel
 
 #### Automated
 
-- [x] 4.1 TypeScript typecheck passes (`make web-typecheck`)
-- [x] 4.2 Frontend Vitest suite passes (`make web-test`)
-- [x] 4.3 Full production bundle and Go build pass (`make build`)
-- [x] 4.4 Full Go suite passes (`make test`)
+- [x] 4.1 TypeScript typecheck passes (`make web-typecheck`) — 557ebda
+- [x] 4.2 Frontend Vitest suite passes (`make web-test`) — 557ebda
+- [x] 4.3 Full production bundle and Go build pass (`make build`) — 557ebda
+- [x] 4.4 Full Go suite passes (`make test`) — 557ebda
 
 #### Manual
 
-- [x] 4.5 End-to-end local check of `/app` tabs, `/bar/pair#CODE` + manual code, live FIFO/escalation, and instant session revocation
+- [x] 4.5 End-to-end local check of `/app` tabs, `/bar/pair#CODE` + manual code, live FIFO/escalation, and instant session revocation — 557ebda
 
 ### Phase 5: Standalone Lamp Simulator (`cmd/lampsim/`), Docs Sync, and Real-Tablet Verification
 
 #### Automated
 
-- [ ] 5.1 Frontend checks and production build pass (`make web-typecheck && make web-test && make web-build`)
-- [ ] 5.2 Go formatting, vet, and full race test suite pass including `cmd/lampsim` (`make lint && make test`)
-- [ ] 5.3 Managed Postgres isolation/catalog verification passes (`make test-managed`)
-- [ ] 5.4 Runtime container image builds cleanly without `cmd/lampsim` or `sseprobe` (`make image`)
-- [ ] 5.5 Vulnerability scan passes (`make vuln`)
+- [x] 5.1 Frontend checks and production build pass (`make web-typecheck && make web-test && make web-build`)
+- [x] 5.2 Go formatting, vet, and full race test suite pass including `cmd/lampsim` (`make lint && make test`)
+- [x] 5.3 Managed Postgres isolation/catalog verification passes (`make test-managed`)
+- [x] 5.4 Runtime container image builds cleanly without `cmd/lampsim` or `sseprobe` (`make image`)
+- [x] 5.5 Vulnerability scan passes (`make vuln`)
 
 #### Manual
 
-- [ ] 5.6 End-to-end local verification using `make sim` (`403` unpaired, `/pair#CODE`, `202` paired, FIFO/dedup/`pressed_ms_ago`, `401` unknown)
+- [x] 5.6 End-to-end local verification using `make sim` (`403` unpaired, `/pair#CODE`, `202` paired, FIFO/dedup/`pressed_ms_ago`, `401` unknown)
 - [ ] 5.7 Real-tablet verification on Android Chrome and physical iPadOS Safari against Fly.io recorded in `tablet-verification.md`

@@ -9,6 +9,7 @@ internal/webui/dist/*
 !internal/webui/dist/.gitkeep
 bin/
 cmd/dbsetup/
+cmd/lampsim/
 context/
 docs/
 scripts/

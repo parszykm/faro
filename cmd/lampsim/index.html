@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="faro-target" content="__FARO_TARGET__">
+<title>Faro Lamp Simulator</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --canvas: #FAF8F5; --surface: #FFFFFF; --border: #E6E0D8; --text: #1B1917; --muted: #6B655D;
+  --amber: #C47612; --on-amber: #FFFFFF; --cta: #A35F0A; --coral: #D13B30; --sage: #2D8659;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #121110; --surface: #1C1A18; --border: #2E2A26; --text: #F5F2EC; --muted: #A8A095;
+    --amber: #E59A3C; --on-amber: #121110; --cta: #E59A3C; --coral: #F06458; --sage: #4CAF7D;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 0; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.mono { font-family: ui-monospace, Menlo, monospace; font-variant-numeric: tabular-nums; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.between { justify-content: space-between; }
+.panel, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+.panel { margin: 20px 0; display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.stack { display: grid; gap: 10px; align-content: start; }
+#lamps { display: grid; gap: 16px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+input, textarea { width: 100%; min-height: 44px; padding: 10px 12px; font: inherit; color: var(--text); background: var(--canvas); border: 1px solid var(--border); border-radius: 8px; }
+textarea { min-height: 128px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; resize: vertical; }
+button { min-height: 44px; padding: 0 14px; font: inherit; font-weight: 600; color: var(--text); background: transparent; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--cta); border-color: var(--cta); color: var(--on-amber); }
+button.quiet { border-color: transparent; color: var(--muted); font-weight: 400; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+a { color: var(--cta); }
+.card .code { font-size: 20px; font-weight: 700; }
+.press { flex: 1; min-height: 64px; font-size: 17px; transition: transform 60ms; }
+.press:active { transform: scale(.97); }
+.status { font-weight: 600; min-height: 24px; }
+.ok { color: var(--sage); } .bad { color: var(--coral); } .warn { color: var(--cta); }
+.log { list-style: none; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--border); font-size: 12px; min-height: 30px; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .press { transition: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Faro Lamp Simulator</h1>
+  <p class="muted">Presses are sent to <span class="mono" id="target"></span></p>
+
+  <section class="panel">
+    <form class="stack" id="paste-form">
+      <h2>Add lamps from the terminal</h2>
+      <label>Full output of <span class="mono">faro lamp create</span>
+        <textarea id="paste" spellcheck="false" autocomplete="off" required></textarea>
+      </label>
+      <div><button class="primary">Add lamps</button></div>
+    </form>
+    <form class="stack" id="single-form">
+      <h2>Add one lamp</h2>
+      <label>Pairing code <input id="code" class="mono" placeholder="XXXX-XXXX" autocomplete="off" required></label>
+      <label>Device secret <input id="secret" type="password" autocomplete="off" required></label>
+      <label>Nickname, only shown here (optional) <input id="nickname" maxlength="40" autocomplete="off"></label>
+      <div class="row">
+        <button class="primary">Add lamp</button>
+        <button type="button" id="add-unknown">Add unknown lamp</button>
+      </div>
+    </form>
+  </section>
+
+  <div class="row between">
+    <h2 id="count"></h2>
+    <button type="button" class="quiet" id="clear">Clear all</button>
+  </div>
+  <p id="notice" role="status"></p>
+  <div id="lamps"></div>
+</main>
+
+<script>
+'use strict'
+const TARGET = document.querySelector('meta[name="faro-target"]').content
+const STORE = 'lampsim.lamps'
+const LOG_SIZE = 8
+const LABELS = {
+  202: 'Accepted', 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden (unpaired)',
+  429: 'Too Many Requests', 500: 'Server Error', 502: 'Bad Gateway', 503: 'Unavailable',
+}
+const $ = (id) => document.getElementById(id)
+
+let lamps = load()
+
+function load() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE) || '[]')
+    return Array.isArray(saved) ? saved.filter((l) => l && typeof l.secret === 'string') : []
+  } catch { return [] }
+}
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify(lamps)) }
+  catch { notice('This browser does not save the lamps. They disappear on reload.', 'warn') }
+}
+function notice(text, tone = '') {
+  $('notice').textContent = text
+  $('notice').className = tone
+}
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props)
+  node.append(...children)
+  return node
+}
+async function post(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  const data = await res.json()
+  if (!res.ok) throw new Error(data.error || 'Request failed')
+  return data
+}
+
+function addLamps(list) {
+  const known = new Set(lamps.map((l) => l.secret))
+  const fresh = list.filter((l) => !known.has(l.secret) && known.add(l.secret))
+  for (const lamp of fresh) {
+    lamps.push(lamp)
+    $('lamps').append(card(lamp))
+  }
+  save()
+  updateCount()
+  return fresh.length
+}
+function updateCount() {
+  $('count').textContent = lamps.length === 1 ? '1 virtual lamp' : `${lamps.length} virtual lamps`
+  $('clear').hidden = lamps.length === 0
+}
+
+function card(lamp) {
+  const status = el('p', { className: 'status muted', textContent: 'Not pressed yet' })
+  status.setAttribute('role', 'status')
+  const log = el('ul', { className: 'log mono muted' })
+  const ago = el('input', { type: 'number', min: 0, max: 30000, step: 1, placeholder: '0' })
+
+  async function press() {
+    const body = { device_secret: lamp.secret }
+    if (ago.value !== '') body.pressed_ms_ago = Math.trunc(Number(ago.value))
+    let text, tone
+    try {
+      const r = await post('/sim/call', body)
+      text = `${r.status} ${LABELS[r.status] || ''} · ${r.latency_ms} ms`
+      if (r.retry_after) text += ` · retry after ${r.retry_after} s`
+      tone = r.status === 202 ? 'ok' : r.status === 429 ? 'warn' : 'bad'
+    } catch (err) {
+      text = err instanceof TypeError ? 'The simulator is not running' : err.message
+      tone = 'bad'
+    }
+    status.textContent = text
+    status.className = `status ${tone}`
+    log.prepend(el('li', { textContent: `${new Date().toLocaleTimeString('en-GB')} ${text}` }))
+    while (log.children.length > LOG_SIZE) log.lastChild.remove()
+  }
+
+  const title = el('div', { className: 'stack' })
+  if (lamp.nickname) title.append(el('h2', { textContent: lamp.nickname }))
+  if (lamp.code) {
+    const copy = el('button', { type: 'button', className: 'quiet', textContent: 'Copy' })
+    copy.onclick = async () => {
+      try { await navigator.clipboard.writeText(lamp.code); copy.textContent = 'Copied' }
+      catch { copy.textContent = 'Copy failed' }
+      setTimeout(() => { copy.textContent = 'Copy' }, 1500)
+    }
+    title.append(
+      el('div', { className: 'row' }, el('span', { className: 'code mono', textContent: lamp.code }), copy),
+      el('a', { href: `${TARGET}/pair#${lamp.code}`, target: '_blank', rel: 'noopener noreferrer', textContent: 'Pair this lamp' }),
+    )
+  } else {
+    title.append(el('p', { className: 'muted', textContent: 'Not registered in Faro. Expect 401.' }))
+  }
+
+  const remove = el('button', { type: 'button', className: 'quiet', textContent: 'Remove' })
+  const node = el('article', { className: 'card stack' },
+    el('div', { className: 'row between', style: 'align-items:start' }, title, remove),
+    el('label', {}, 'Pressed this many ms ago (0–30000, optional)', ago),
+    el('div', { className: 'row' },
+      el('button', { type: 'button', className: 'primary press', textContent: 'Press Lamp', onclick: press }),
+      el('button', { type: 'button', textContent: 'Burst x5', style: 'min-height:64px', onclick: () => { for (let i = 0; i < 5; i++) press() } }),
+    ),
+    status, log)
+  remove.onclick = () => {
+    lamps = lamps.filter((l) => l !== lamp)
+    save()
+    node.remove()
+    updateCount()
+  }
+  return node
+}
+
+// The server checks codes and secrets, so both forms share its parser.
+async function addFromText(form, text, extra = {}) {
+  try {
+    const { lamps: parsed, skipped } = await post('/sim/parse', { text })
+    const added = addLamps(parsed.map((l) => ({ ...l, ...extra })))
+    const notes = []
+    if (added) notes.push(`Added ${added}.`)
+    if (parsed.length > added) notes.push(`${parsed.length - added} already on the bench.`)
+    if (skipped) notes.push(`${skipped} skipped: the code or secret is missing or malformed.`)
+    notice(notes.join(' ') || 'No lamps found in this text.', skipped || !parsed.length ? 'bad' : 'ok')
+    if (!skipped && parsed.length) form.reset()
+  } catch (err) {
+    notice(err instanceof TypeError ? 'The simulator is not running.' : err.message, 'bad')
+  }
+}
+
+$('paste-form').onsubmit = (e) => {
+  e.preventDefault()
+  addFromText(e.target, $('paste').value)
+}
+$('single-form').onsubmit = (e) => {
+  e.preventDefault()
+  addFromText(e.target, `code: ${$('code').value}\nsecret: ${$('secret').value}`, { nickname: $('nickname').value.trim() })
+}
+$('add-unknown').onclick = () => {
+  const bytes = crypto.getRandomValues(new Uint8Array(32))
+  const secret = btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+  addLamps([{ code: '', secret, nickname: 'Unknown lamp' }])
+  notice('')
+}
+$('clear').onclick = () => {
+  if (!confirm('Remove all lamps from this page? Their secrets cannot be shown again.')) return
+  lamps = []
+  save()
+  $('lamps').replaceChildren()
+  updateCount()
+  notice('')
+}
+
+$('target').textContent = TARGET
+$('lamps').append(...lamps.map(card))
+updateCount()
+</script>
+</body>
+</html>
