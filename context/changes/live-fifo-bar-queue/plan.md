@@ -586,13 +586,13 @@ Build the standalone local Lamp Simulator (`cmd/lampsim/`, `make sim`) completel
 
 #### Automated
 
-- [x] 5.1 Frontend checks and production build pass (`make web-typecheck && make web-test && make web-build`)
-- [x] 5.2 Go formatting, vet, and full race test suite pass including `cmd/lampsim` (`make lint && make test`)
-- [x] 5.3 Managed Postgres isolation/catalog verification passes (`make test-managed`)
-- [x] 5.4 Runtime container image builds cleanly without `cmd/lampsim` or `sseprobe` (`make image`)
-- [x] 5.5 Vulnerability scan passes (`make vuln`)
+- [x] 5.1 Frontend checks and production build pass (`make web-typecheck && make web-test && make web-build`) — 0dae5a0
+- [x] 5.2 Go formatting, vet, and full race test suite pass including `cmd/lampsim` (`make lint && make test`) — 0dae5a0
+- [x] 5.3 Managed Postgres isolation/catalog verification passes (`make test-managed`) — 0dae5a0
+- [x] 5.4 Runtime container image builds cleanly without `cmd/lampsim` or `sseprobe` (`make image`) — 0dae5a0
+- [x] 5.5 Vulnerability scan passes (`make vuln`) — 0dae5a0
 
 #### Manual
 
-- [x] 5.6 End-to-end local verification using `make sim` (`403` unpaired, `/pair#CODE`, `202` paired, FIFO/dedup/`pressed_ms_ago`, `401` unknown)
+- [x] 5.6 End-to-end local verification using `make sim` (`403` unpaired, `/pair#CODE`, `202` paired, FIFO/dedup/`pressed_ms_ago`, `401` unknown) — 0dae5a0
 - [ ] 5.7 Real-tablet verification on Android Chrome and physical iPadOS Safari against Fly.io recorded in `tablet-verification.md`
