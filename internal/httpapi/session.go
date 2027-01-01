@@ -58,15 +58,17 @@ func (a *OwnerAPI) requireOwnerSession(next http.Handler) http.Handler {
 		// Stream routes have no request deadline, so limit the lookup here.
 		ctx, cancel := context.WithTimeout(r.Context(), a.requestTimeout)
 		sess, err := a.auth.Authenticate(ctx, cookie.Value)
-		cancel()
 		if err != nil {
 			if errors.Is(err, auth.ErrUnauthenticated) {
+				cancel()
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
-			a.writeInternalError(w, r, "authenticate owner session failed", err)
+			a.writeOpError(ctx, w, r, "authenticate owner session failed", err)
+			cancel()
 			return
 		}
+		cancel()
 
 		if sess.Refreshed {
 			a.setSessionCookie(w, cookie.Value, sess.ExpiresAt)

@@ -54,6 +54,7 @@ export function ConsoleTabs({
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") {
       return;
     }
+    e.preventDefault();
     const step = e.key === "ArrowRight" ? 1 : TABS.length - 1;
     const index = TABS.findIndex((tab) => tab.id === active);
     const next = TABS[(index + step) % TABS.length].id;

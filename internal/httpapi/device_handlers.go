@@ -40,23 +40,31 @@ func (a *OwnerAPI) handleDeviceCall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unknown device")
 		return
 	}
-	if allowed, retryAfter := a.deviceLimiter.AllowDevice(secretHash); !allowed {
-		writeDeviceRateLimited(w, retryAfter)
-		return
-	}
-	pressedAgo, ok := decodeDeviceCall(w, r)
-	if !ok {
-		return
-	}
-
 	// Lamps in one restaurant share an IP, so one that already called
 	// successfully is not subject to the limit on failed authentications.
+	// Check the IP limit first for uncached secrets so a flood of random tokens
+	// from an exhausted IP cannot evict real lamps from the per-lamp LRU or
+	// spend CPU decoding request bodies.
 	validated := a.deviceLimiter.IsValidated(secretHash)
 	if !validated {
 		if allowed, retryAfter := a.deviceLimiter.ReserveIPFailure(ipKey); !allowed {
 			writeDeviceRateLimited(w, retryAfter)
 			return
 		}
+	}
+	if allowed, retryAfter := a.deviceLimiter.AllowDevice(secretHash); !allowed {
+		if !validated {
+			a.deviceLimiter.RefundIPFailure(ipKey)
+		}
+		writeDeviceRateLimited(w, retryAfter)
+		return
+	}
+	pressedAgo, ok := decodeDeviceCall(w, r)
+	if !ok {
+		if !validated {
+			a.deviceLimiter.RefundIPFailure(ipKey)
+		}
+		return
 	}
 
 	// A lamp may drop its connection right after sending. Finish the call
@@ -80,7 +88,7 @@ func (a *OwnerAPI) handleDeviceCall(w http.ResponseWriter, r *http.Request) {
 		a.deviceLimiter.RefundIPFailure(ipKey)
 	}
 	if err != nil {
-		a.writeInternalError(w, r, "authenticate device failed", err)
+		a.writeOpError(ctx, w, r, "authenticate device failed", err)
 		return
 	}
 	a.deviceLimiter.MarkValidated(secretHash)
@@ -99,7 +107,7 @@ func (a *OwnerAPI) handleDeviceCall(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		a.writeInternalError(w, r, "register call failed", err)
+		a.writeOpError(ctx, w, r, "register call failed", err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, deviceCallResponse{Status: "accepted"})

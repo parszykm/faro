@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -42,6 +43,7 @@ func (a *OwnerAPI) serveVenueStream(
 	venueID db.VenueID,
 	sessionID uuid.UUID,
 	recheck func(context.Context) error,
+	onReady func(),
 ) {
 	updates, revoked, unsubscribe, err := a.hub.SubscribeSession(r.Context(), venueID, sessionID)
 	if errors.Is(err, realtime.ErrStreamLimitReached) {
@@ -76,6 +78,9 @@ func (a *OwnerAPI) serveVenueStream(
 		a.writeInternalError(w, r, "read first queue snapshot failed", err)
 		return
 	}
+	if onReady != nil {
+		onReady()
+	}
 
 	err = eventStream{
 		updates:      updates,
@@ -87,8 +92,21 @@ func (a *OwnerAPI) serveVenueStream(
 	}.serve(w, r, first)
 	if err != nil && !isUnauthenticated(err) && r.Context().Err() == nil {
 		// The client reconnects and gets a full snapshot.
-		a.logger.Warn("venue stream ended", "request_id", RequestID(r.Context()), "err", err)
+		a.logger.Warn("venue stream ended", "request_id", RequestID(r.Context()), "err", redactNetErr(err))
 	}
+}
+
+// redactNetErr removes socket addresses from *net.OpError so client or proxy
+// IP addresses never reach structured logs.
+func redactNetErr(err error) error {
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		if opErr.Err != nil {
+			return fmt.Errorf("%s: %w", opErr.Op, opErr.Err)
+		}
+		return errors.New(opErr.Op)
+	}
+	return err
 }
 
 func isUnauthenticated(err error) bool {

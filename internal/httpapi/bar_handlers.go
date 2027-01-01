@@ -141,12 +141,13 @@ func (a *OwnerAPI) handleBarStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Session checks inside a stream can use up the hourly refresh without
-	// being able to send a cookie, so renew it whenever a stream opens.
+	// being able to send a cookie, so renew it once the stream is ready.
+	var onReady func()
 	if !sess.Refreshed {
-		a.setBarSessionCookie(w, cookie.Value, sess.ExpiresAt)
+		onReady = func() { a.setBarSessionCookie(w, cookie.Value, sess.ExpiresAt) }
 	}
 	a.serveVenueStream(w, r, sess.VenueID, sess.ID, func(ctx context.Context) error {
 		_, err := a.barAccess.Authenticate(ctx, cookie.Value)
 		return err
-	})
+	}, onReady)
 }

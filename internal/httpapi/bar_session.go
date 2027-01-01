@@ -47,15 +47,17 @@ func (a *OwnerAPI) requireBarSession(next http.Handler) http.Handler {
 		// Stream routes have no request deadline, so limit the lookup here.
 		ctx, cancel := context.WithTimeout(r.Context(), a.requestTimeout)
 		sess, err := a.barAccess.Authenticate(ctx, cookie.Value)
-		cancel()
 		if err != nil {
 			if errors.Is(err, barauth.ErrUnauthenticated) {
+				cancel()
 				writeError(w, http.StatusUnauthorized, "authentication required")
 				return
 			}
-			a.writeInternalError(w, r, "authenticate bar session failed", err)
+			a.writeOpError(ctx, w, r, "authenticate bar session failed", err)
+			cancel()
 			return
 		}
+		cancel()
 
 		if sess.Refreshed {
 			a.setBarSessionCookie(w, cookie.Value, sess.ExpiresAt)

@@ -5,6 +5,9 @@ export function elapsedSeconds(
   serverOffsetMs: number,
 ): number {
   const elapsedMs = nowMs + serverOffsetMs - Date.parse(calledAtIso);
+  if (!Number.isFinite(elapsedMs)) {
+    return 0;
+  }
   return Math.max(0, Math.floor(elapsedMs / 1000));
 }
 

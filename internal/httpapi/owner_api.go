@@ -169,11 +169,18 @@ func (a *OwnerAPI) Register(mux *http.ServeMux) {
 // writeInternalError logs err and answers 503 when the request ran out of time
 // or the client went away, or 500 otherwise.
 func (a *OwnerAPI) writeInternalError(w http.ResponseWriter, r *http.Request, msg string, err error) {
-	ctxErr := r.Context().Err()
+	a.writeOpError(r.Context(), w, r, msg, err)
+}
+
+// writeOpError behaves like writeInternalError, evaluating cancellation and
+// deadlines against opCtx (which may be detached from r.Context() or carry its
+// own timeout) as well as err itself.
+func (a *OwnerAPI) writeOpError(opCtx context.Context, w http.ResponseWriter, r *http.Request, msg string, err error) {
+	ctxErr := opCtx.Err()
 	if !errors.Is(ctxErr, context.Canceled) {
 		a.logger.Error(msg, "request_id", RequestID(r.Context()), "err", err)
 	}
-	if ctxErr != nil {
+	if ctxErr != nil || errors.Is(err, context.DeadlineExceeded) {
 		writeError(w, http.StatusServiceUnavailable, "service temporarily unavailable")
 		return
 	}

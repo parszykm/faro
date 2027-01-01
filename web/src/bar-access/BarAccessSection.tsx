@@ -261,6 +261,7 @@ function SessionsCard({ onUnauthorized }: BarAccessSectionProps) {
   }
 
   async function handleRefresh() {
+    setActionFailed(false);
     setBusy(true);
     await load();
     setBusy(false);

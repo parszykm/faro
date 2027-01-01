@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -108,5 +109,22 @@ func TestEventStream_SnapshotErrorEndsStream(t *testing.T) {
 	}
 	if err := <-result; !errors.Is(err, failure) {
 		t.Errorf("serve error = %v, want %v", err, failure)
+	}
+}
+
+func TestRedactNetErr(t *testing.T) {
+	opErr := &net.OpError{
+		Op:     "write",
+		Net:    "tcp",
+		Source: &net.TCPAddr{IP: net.ParseIP("10.0.0.1"), Port: 8080},
+		Addr:   &net.TCPAddr{IP: net.ParseIP("203.0.113.42"), Port: 54321},
+		Err:    errors.New("i/o timeout"),
+	}
+	got := redactNetErr(opErr).Error()
+	if strings.Contains(got, "203.0.113.42") || strings.Contains(got, "10.0.0.1") {
+		t.Fatalf("redactNetErr leaked IP address: %q", got)
+	}
+	if !strings.Contains(got, "write") || !strings.Contains(got, "i/o timeout") {
+		t.Fatalf("redactNetErr lost error detail: %q", got)
 	}
 }

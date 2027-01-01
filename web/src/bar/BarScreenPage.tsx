@@ -22,10 +22,13 @@ export function BarScreenPage() {
   const [state, setState] = useState<ScreenState>({ kind: "loading" });
   const [retrying, setRetrying] = useState(false);
   const latestRequest = useRef(0);
+  const activeAbort = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
     const request = ++latestRequest.current;
+    activeAbort.current?.abort();
     const abort = new AbortController();
+    activeAbort.current = abort;
     const timer = setTimeout(() => abort.abort(), LOAD_TIMEOUT_MS);
     let next: ScreenState;
     try {
@@ -37,8 +40,12 @@ export function BarScreenPage() {
         err instanceof ApiError && err.status === 401
           ? { kind: "unpaired", disconnected: false }
           : { kind: "error" };
+    } finally {
+      clearTimeout(timer);
+      if (activeAbort.current === abort) {
+        activeAbort.current = null;
+      }
     }
-    clearTimeout(timer);
     if (request === latestRequest.current) {
       setState(next);
     }
@@ -48,6 +55,8 @@ export function BarScreenPage() {
     void load();
     return () => {
       latestRequest.current++;
+      activeAbort.current?.abort();
+      activeAbort.current = null;
     };
   }, [load]);
 

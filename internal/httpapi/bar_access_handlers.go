@@ -121,7 +121,7 @@ func (a *OwnerAPI) handleRevokeBarSession(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err != nil {
-		a.writeInternalError(w, r, "revoke bar session failed", err)
+		a.writeOpError(ctx, w, r, "revoke bar session failed", err)
 		return
 	}
 	a.hub.RevokeSession(id)
@@ -137,7 +137,7 @@ func (a *OwnerAPI) handleRevokeAllBarSessions(w http.ResponseWriter, r *http.Req
 	defer cancel()
 	ids, err := a.barAccess.RevokeAllSessions(ctx, venueID)
 	if err != nil {
-		a.writeInternalError(w, r, "revoke all bar sessions failed", err)
+		a.writeOpError(ctx, w, r, "revoke all bar sessions failed", err)
 		return
 	}
 	a.hub.RevokeSessions(ids)
@@ -156,11 +156,12 @@ func (a *OwnerAPI) handleVenueStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// See handleBarStream.
+	var onReady func()
 	if !sess.Refreshed {
-		a.setSessionCookie(w, cookie.Value, sess.ExpiresAt)
+		onReady = func() { a.setSessionCookie(w, cookie.Value, sess.ExpiresAt) }
 	}
 	a.serveVenueStream(w, r, venueID, sess.ID, func(ctx context.Context) error {
 		_, err := a.auth.Authenticate(ctx, cookie.Value)
 		return err
-	})
+	}, onReady)
 }

@@ -39,7 +39,8 @@ const INITIAL: VenueStream = {
 };
 
 export function clockOffsetMs(serverTime: string): number {
-  return Date.parse(serverTime) - Date.now();
+  const parsed = Date.parse(serverTime);
+  return Number.isFinite(parsed) ? parsed - Date.now() : 0;
 }
 
 function backoffMs(attempt: number): number {
@@ -74,6 +75,8 @@ export function useVenueStream({
     let failures = 0; // failed attempts since the stream was last live
     let lastEventAt = 0;
     let probing = false;
+    let probeAbort: AbortController | null = null;
+    let probeTimer: ReturnType<typeof setTimeout> | undefined;
     let connectTimer: ReturnType<typeof setTimeout> | undefined;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -103,7 +106,13 @@ export function useVenueStream({
         if (source !== es) {
           return;
         }
-        const snapshot = JSON.parse(event.data) as QueueSnapshotDTO;
+        let snapshot: QueueSnapshotDTO;
+        try {
+          snapshot = JSON.parse(event.data) as QueueSnapshotDTO;
+        } catch {
+          fail();
+          return;
+        }
         clearTimeout(connectTimer);
         live = true;
         failures = 0;
@@ -118,7 +127,13 @@ export function useVenueStream({
         if (source !== es) {
           return;
         }
-        const ping = JSON.parse(event.data) as { server_time: string };
+        let ping: { server_time: string };
+        try {
+          ping = JSON.parse(event.data) as { server_time: string };
+        } catch {
+          fail();
+          return;
+        }
         lastEventAt = Date.now();
         const serverOffsetMs = clockOffsetMs(ping.server_time);
         setState((prev) => ({ ...prev, serverOffsetMs }));
@@ -153,7 +168,8 @@ export function useVenueStream({
       }
       probing = true;
       const abort = new AbortController();
-      const timer = setTimeout(() => abort.abort(), PROBE_TIMEOUT_MS);
+      probeAbort = abort;
+      probeTimer = setTimeout(() => abort.abort(), PROBE_TIMEOUT_MS);
       let unauthorized = false;
       try {
         const resp = await fetch(probeUrl, {
@@ -164,9 +180,13 @@ export function useVenueStream({
         unauthorized = resp.status === 401;
       } catch {
         // Unreachable or timed out: keep reconnecting.
+      } finally {
+        clearTimeout(probeTimer);
+        if (probeAbort === abort) {
+          probeAbort = null;
+        }
+        probing = false;
       }
-      clearTimeout(timer);
-      probing = false;
       if (unauthorized && !disposed && !live) {
         onUnauthorizedRef.current();
       }
@@ -192,6 +212,9 @@ export function useVenueStream({
     return () => {
       disposed = true;
       closeSource();
+      clearTimeout(probeTimer);
+      probeAbort?.abort();
+      probeAbort = null;
       clearInterval(watchdog);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("online", reconnectNow);
