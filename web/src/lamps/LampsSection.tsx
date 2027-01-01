@@ -1,11 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, fetchLamps, type LampDTO } from "../api/client";
+import { elapsedSeconds, formatWaitTime, isEscalated } from "../bar/waitTime";
+import { ConnectionPill } from "../components/ConnectionPill";
 import { useI18n } from "../i18n/I18nProvider";
+import { useNow } from "../realtime/useNow";
+import type { StreamStatus } from "../realtime/useVenueStream";
 import { PairLampDialog } from "./PairLampDialog";
 import type { PairIntent } from "./pairingCode";
 
+export interface LiveCalls {
+  status: StreamStatus;
+  serverOffsetMs: number;
+  /** Null until the first live snapshot, like calls. */
+  thresholdSeconds: number | null;
+  /** Lamp id to call time. Once known, it overrides the loaded lamp list. */
+  calls: ReadonlyMap<string, string> | null;
+}
+
 interface LampsSectionProps {
   venueId: string;
+  live: LiveCalls;
   pairIntent: PairIntent | null;
   onClearPairIntent: () => void;
   onUnauthorized: () => Promise<void>;
@@ -13,6 +27,7 @@ interface LampsSectionProps {
 
 export function LampsSection({
   venueId,
+  live,
   pairIntent,
   onClearPairIntent,
   onUnauthorized,
@@ -147,6 +162,9 @@ export function LampsSection({
             </span>
           ) : null}
         </div>
+        {live.status === "reconnecting" ? (
+          <ConnectionPill status={live.status} />
+        ) : null}
         <button
           type="button"
           onClick={() => setManualOpen(true)}
@@ -264,7 +282,15 @@ export function LampsSection({
                   ) : null}
                 </div>
 
-                <div className="flex items-center gap-2 sm:shrink-0">
+                <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+                  <LampStatus
+                    calledAt={
+                      live.calls
+                        ? (live.calls.get(lamp.id) ?? null)
+                        : (lamp.active_call_at ?? null)
+                    }
+                    live={live}
+                  />
                   <span
                     className="text-xs font-medium"
                     style={{ color: "var(--f-muted)" }}
@@ -300,5 +326,52 @@ export function LampsSection({
         onUnauthorized={onUnauthorized}
       />
     </section>
+  );
+}
+
+function LampStatus({
+  calledAt,
+  live,
+}: {
+  calledAt: string | null;
+  live: LiveCalls;
+}) {
+  const { t } = useI18n();
+  return calledAt === null ? (
+    <span
+      className="mr-2 rounded-full px-2.5 py-0.5 text-xs font-medium"
+      style={{ backgroundColor: "var(--f-canvas)", color: "var(--f-muted)" }}
+    >
+      {t("lamps.statusIdle")}
+    </span>
+  ) : (
+    <CallingStatus calledAt={calledAt} live={live} />
+  );
+}
+
+// Separate, so that only lamps that are calling run a timer.
+function CallingStatus({
+  calledAt,
+  live,
+}: {
+  calledAt: string;
+  live: LiveCalls;
+}) {
+  const { t } = useI18n();
+  const wait = elapsedSeconds(calledAt, useNow(), live.serverOffsetMs);
+  const urgent =
+    live.thresholdSeconds !== null && isEscalated(wait, live.thresholdSeconds);
+  const color = urgent ? "coral" : "amber";
+  return (
+    <span
+      className="mr-2 inline-flex items-center gap-2 rounded-full px-2.5 py-0.5 text-xs font-semibold"
+      style={{
+        backgroundColor: `var(--f-${color}-bg)`,
+        color: `var(--f-${color})`,
+      }}
+    >
+      {t("lamps.statusCalling")}
+      <span className="tabular-mono">{formatWaitTime(wait)}</span>
+    </span>
   );
 }

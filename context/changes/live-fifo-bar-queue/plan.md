@@ -560,27 +560,27 @@ Build the standalone local Lamp Simulator (`cmd/lampsim/`, `make sim`) completel
 
 #### Automated
 
-- [x] 3.1 Full Go suite passes with `-race` (`make test`)
-- [x] 3.2 Managed Postgres verification passes (`make test-managed`)
-- [x] 3.3 Lint and vet pass (`make lint`)
-- [x] 3.4 No leftover `sseprobe` or `SSE_PROBE_TOKEN` references in Go code
+- [x] 3.1 Full Go suite passes with `-race` (`make test`) — 0e57035
+- [x] 3.2 Managed Postgres verification passes (`make test-managed`) — 0e57035
+- [x] 3.3 Lint and vet pass (`make lint`) — 0e57035
+- [x] 3.4 No leftover `sseprobe` or `SSE_PROBE_TOKEN` references in Go code — 0e57035
 
 #### Manual
 
-- [x] 3.5 Verify live `/api/v1/bar/stream` (`event: queue` + 15 s `ping`) via local `bin/faro serve` and `curl`
+- [x] 3.5 Verify live `/api/v1/bar/stream` (`event: queue` + 15 s `ping`) via local `bin/faro serve` and `curl` — 0e57035
 
 ### Phase 4: Frontend — Bar Tablet Screen (`/bar`, `/bar/pair`) and Owner Console Tabs
 
 #### Automated
 
-- [ ] 4.1 TypeScript typecheck passes (`make web-typecheck`)
-- [ ] 4.2 Frontend Vitest suite passes (`make web-test`)
-- [ ] 4.3 Full production bundle and Go build pass (`make build`)
-- [ ] 4.4 Full Go suite passes (`make test`)
+- [x] 4.1 TypeScript typecheck passes (`make web-typecheck`)
+- [x] 4.2 Frontend Vitest suite passes (`make web-test`)
+- [x] 4.3 Full production bundle and Go build pass (`make build`)
+- [x] 4.4 Full Go suite passes (`make test`)
 
 #### Manual
 
-- [ ] 4.5 End-to-end local check of `/app` tabs, `/bar/pair#CODE` + manual code, live FIFO/escalation, and instant session revocation
+- [x] 4.5 End-to-end local check of `/app` tabs, `/bar/pair#CODE` + manual code, live FIFO/escalation, and instant session revocation
 
 ### Phase 5: Standalone Lamp Simulator (`cmd/lampsim/`), Docs Sync, and Real-Tablet Verification
 
